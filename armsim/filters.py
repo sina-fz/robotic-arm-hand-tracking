@@ -5,6 +5,8 @@ with speed.
   * holding still -> heavy smoothing, so no jitter
   * moving fast   -> light smoothing, so little lag
 Tuning: lower `min_cutoff` = smoother at rest; higher `beta` = less lag when moving.
+Our angles are in radians, so beta must be fairly large (~3) for the "loosen up when
+moving" part to kick in. With beta 0.5 the filter added ~50-90 ms of lag.
 """
 from __future__ import annotations
 
@@ -39,8 +41,10 @@ class OneEuro:
 class JointFilter:
     """One Euro per joint, plus a speed limit (rad/s) as a safety net for real servos later."""
 
-    def __init__(self, min_cutoff: float = 1.0, beta: float = 0.5, max_speed: float = 8.0):
+    def __init__(self, min_cutoff: float = 0.5, beta: float = 3.0, max_speed: float = 8.0,
+                 per_joint_cutoff: dict[str, float] | None = None):
         self.params = (min_cutoff, beta)
+        self.per_joint_cutoff = per_joint_cutoff or {}
         self.max_speed = max_speed
         self.filters: dict[str, OneEuro] = {}
         self.last: dict[str, float] = {}
@@ -50,7 +54,9 @@ class JointFilter:
         dt = 0.0 if self.last_t is None else max(t - self.last_t, 0.0)
         out = {}
         for name, value in targets.items():
-            f = self.filters.setdefault(name, OneEuro(*self.params))
+            f = self.filters.get(name)
+            if f is None:
+                f = self.filters[name] = OneEuro(self.per_joint_cutoff.get(name, self.params[0]), self.params[1])
             v = f(value, t)
             if name in self.last and dt > 0:
                 step = self.max_speed * dt
@@ -58,3 +64,9 @@ class JointFilter:
             out[name] = self.last[name] = v
         self.last_t = t
         return out
+
+    def set_cutoffs(self, per_joint_cutoff: dict[str, float]) -> None:
+        """Change smoothing per joint (e.g. after calibration) without losing filter state."""
+        self.per_joint_cutoff = dict(per_joint_cutoff)
+        for name, f in self.filters.items():
+            f.min_cutoff = self.per_joint_cutoff.get(name, self.params[0])

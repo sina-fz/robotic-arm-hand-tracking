@@ -63,7 +63,9 @@ The **joint contract** at the top of the XML is the agreement between phases. It
 - **Fingers:** curl = sum of bend angles along each finger's landmarks, mapped to 0…1.57 rad; thumb opposition from thumb-tip to palm distance
 - Unit tests with hand-made landmark sets (e.g. arm straight out → abd ≈ 90°)
 
-### Phase 4: Live mirroring ✅ (calibration still to do)
+### Phase 4: Live mirroring ✅
+> Anti-shiver: motors re-tuned for near-critical damping (overshoot under 2%, down from up to 44%), plus gravity compensation (`gravcomp`). Calibration (`c` key): measures each joint's jitter while you hold still and sets that joint's smoothing, and records open hand and fist to remap the fingers. Saved to `calibration.json`, which is git-ignored.
+
 - `python -m armsim.mirror`: webcam window and MuJoCo viewer side by side, with the arm following you live
 - **Smoothing:** One-Euro filter per joint (smooth when still, responsive when moving fast)
 - **Safety:** clamp to joint ranges, limit how fast a joint may move, hold the last pose when tracking is lost

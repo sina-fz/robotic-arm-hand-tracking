@@ -21,9 +21,10 @@ python -m venv .venv
 # Play the wave + grip demo animation
 .venv\Scripts\python -m armsim.view --demo
 
-# >>> LIVE MIRRORING: the robot copies your right arm + hand (q to quit, p to pause) <<<
+# >>> LIVE MIRRORING: the robot copies your right arm + hand <<<
+#     c = calibrate (hold still with open hand, then fist)   p = pause   q = quit
 .venv\Scripts\python -m armsim.mirror
-.venv\Scripts\python -m armsim.mirror --smooth 0.5   # smoother, a bit more lag
+.venv\Scripts\python -m armsim.mirror --beta 5   # snappier, a bit more jitter (default 3)
 
 # Webcam tracking only (skeleton + angles, no robot) (q to quit, m to toggle mirror)
 .venv\Scripts\python -m armsim.track

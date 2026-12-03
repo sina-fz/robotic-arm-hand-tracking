@@ -91,9 +91,11 @@ def torso_frame(pose_world: np.ndarray) -> np.ndarray:
 class Retargeter:
     """Stateful landmark -> joint-angle converter (remembers values for blind spots)."""
 
-    def __init__(self, limits: dict[str, tuple[float, float]] | None = None):
+    def __init__(self, limits: dict[str, tuple[float, float]] | None = None, calibration=None):
         self.limits = limits or {}
+        self.calibration = calibration   # armsim.calibration.Calibration or None
         self.prev: dict[str, float] = {"shoulder_flex": 0.0, "shoulder_rot": 0.0}
+        self.raw_hand: dict[str, float] = {}   # finger values BEFORE calibration (used to calibrate)
 
     def _clip(self, name: str, value: float) -> float:
         lo, hi = self.limits.get(name, (-math.inf, math.inf))
@@ -164,17 +166,24 @@ class Retargeter:
     def finger_angles(self, hand_world: np.ndarray) -> dict[str, float]:
         h = hand_world
         palm_dir = 0.5 * (h[INDEX[0]] + h[PINKY[0]]) - h[WRIST]
-        out = {}
+        raw = {}
         for name, (mcp, pip, dip, tip) in FINGER_LANDMARKS.items():
             seg1, seg2, seg3 = h[pip] - h[mcp], h[dip] - h[pip], h[tip] - h[dip]
             curl = angle_between(palm_dir, seg1) + angle_between(seg1, seg2) + angle_between(seg2, seg3)
-            out[name] = self._clip(name, curl / FINGER_COUPLING_SUM)
+            raw[name] = curl / FINGER_COUPLING_SUM
         # Thumb: landmarks 1 (CMC), 2 (MCP), 3 (IP), 4 (tip)
         t1, t2, t3 = h[2] - h[1], h[3] - h[2], h[4] - h[3]
-        out["thumb"] = self._clip("thumb", (angle_between(t1, t2) + angle_between(t2, t3)) / THUMB_COUPLING_SUM)
+        raw["thumb"] = (angle_between(t1, t2) + angle_between(t2, t3)) / THUMB_COUPLING_SUM
         palm_width = np.linalg.norm(h[INDEX[0]] - h[PINKY[0]]) + 1e-9
         reach = np.linalg.norm(h[4] - h[PINKY[0]]) / palm_width     # ~2+ open, ~1 thumb across palm
-        out["thumb_opp"] = self._clip("thumb_opp", float(np.interp(reach, [1.0, 2.0], [1.2, 0.0])))
+        raw["thumb_opp"] = float(np.interp(reach, [1.0, 2.0], [1.2, 0.0]))
+
+        self.raw_hand = dict(raw)
+        out = {}
+        for name, value in raw.items():
+            if self.calibration is not None:   # your open hand -> 0, your fist -> robot's max
+                value = self.calibration.remap(name, value, self.limits.get(name, (0.0, 1.57))[1])
+            out[name] = self._clip(name, value)
         return out
 
     # -- everything --------------------------------------------------------------

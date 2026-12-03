@@ -16,3 +16,6 @@ recordings/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Per-person calibration (made with "c" in armsim.mirror)
+calibration.json
