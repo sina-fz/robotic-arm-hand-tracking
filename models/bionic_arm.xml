@@ -11,8 +11,8 @@
     palm facing the body (+y), thumb pointing forward (+x), fingers straight down.
 
   JOINT CONTRACT  (Phase 3 converts tracked landmarks into exactly these angles, radians)
+    shoulder_flex  +  = raise arm forward (toward +x)         (applied first / outermost)
     shoulder_abd   +  = raise arm sideways, away from the body (toward -y)
-    shoulder_flex  +  = raise arm forward (toward +x)
     shoulder_rot   +  = rotate upper arm about its own axis (internal rotation, forearm swings toward body when elbow bent)
     elbow          +  = bend elbow (forearm comes forward/up)
     forearm_rot    +  = twist forearm about its own axis (pronation: palm turns backward)
@@ -73,8 +73,10 @@
 
       <!-- ================= RIGHT ARM ================= -->
       <body name="upper_arm" pos="0 -0.22 1.42">
-        <joint name="shoulder_abd"  class="arm" axis="-1 0 0" range="-0.5 3.0"/>
+        <!-- Order matters: flex (outer) then abd. With this order the only "gimbal lock"
+             pose is the arm straight out sideways, not straight forward (see PLAN.md, Phase 3). -->
         <joint name="shoulder_flex" class="arm" axis="0 -1 0" range="-1.0 3.0"/>
+        <joint name="shoulder_abd"  class="arm" axis="-1 0 0" range="-0.5 1.8"/>
         <joint name="shoulder_rot"  class="arm" axis="0 0 1"  range="-1.57 1.57"/>
         <geom type="sphere" size="0.05" material="joint"/>
         <geom type="capsule" fromto="0 0 -0.03 0 0 -0.27" size="0.04"/>
@@ -184,8 +186,8 @@
   </equality>
 
   <actuator>
-    <position name="shoulder_abd"  joint="shoulder_abd"  class="arm"/>
     <position name="shoulder_flex" joint="shoulder_flex" class="arm"/>
+    <position name="shoulder_abd"  joint="shoulder_abd"  class="arm"/>
     <position name="shoulder_rot"  joint="shoulder_rot"  class="arm" kp="150"/>
     <position name="elbow"         joint="elbow"         class="arm" kp="200"/>
     <position name="forearm_rot"   joint="forearm_rot"   class="wrist"/>
