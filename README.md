@@ -21,12 +21,18 @@ python -m venv .venv
 # Play the wave + grip demo animation
 .venv\Scripts\python -m armsim.view --demo
 
-# Webcam tracking of your right arm + hand (q to quit, m to toggle mirror)
+# >>> LIVE MIRRORING: the robot copies your right arm + hand (q to quit, p to pause) <<<
+.venv\Scripts\python -m armsim.mirror
+.venv\Scripts\python -m armsim.mirror --smooth 0.5   # smoother, a bit more lag
+
+# Webcam tracking only (skeleton + angles, no robot) (q to quit, m to toggle mirror)
 .venv\Scripts\python -m armsim.track
 .venv\Scripts\python -m armsim.track --lite      # faster on slow laptops
 
 # Headless checks (joint targets, gravity sag, finger coupling, sign conventions)
 .venv\Scripts\python scripts\check_model.py
+# Retargeting round-trip test (robot poses -> fake landmarks -> angles back)
+.venv\Scripts\python scripts\check_retarget.py
 ```
 
 Viewer controls: drag with the left mouse button to rotate, right button to pan, and scroll to zoom. Double-click a part to select it.
@@ -34,6 +40,6 @@ Viewer controls: drag with the left mouse button to rotate, right button to pan,
 ## Status
 - [x] Phase 1: simulated arm (13 actuated joints, 5 coupled fingers)
 - [x] Phase 2: webcam tracking of the right arm and hand
-- [ ] Phase 3: landmarks → joint angles
-- [ ] Phase 4: live mirroring
+- [x] Phase 3: landmarks → joint angles
+- [x] Phase 4: live mirroring
 - [ ] Phase 5: record/replay, hardware bridge

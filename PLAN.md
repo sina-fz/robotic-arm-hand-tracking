@@ -53,7 +53,9 @@ The **joint contract** at the top of the XML is the agreement between phases. It
 - Use **world landmarks** (metres, 3D) rather than pixel coordinates for the angle math
 - Draw the skeleton on the video with FPS shown. Deliverable: `python -m armsim.track`
 
-### Phase 3: Retargeting (landmarks → joint angles)
+### Phase 3: Retargeting (landmarks → joint angles) ✅
+> Shoulder joint order changed to **flex then abd**, so the gimbal-lock blind spot is "arm straight out sideways" instead of "arm pointing forward". Near blind spots the last good value is held, and with a straight elbow any extra forearm twist is passed to the shoulder. Verified by `scripts/check_retarget.py`, a round trip through the robot's own kinematics (exact for arm, wrist and fingers).
+
 - **Shoulder:** upper-arm direction vector (shoulder→elbow) in a torso frame built from both shoulders and hips → `shoulder_abd`, `shoulder_flex`
 - **Elbow:** angle between upper arm and forearm
 - **Shoulder rotation and forearm twist:** from the plane of the arm and the palm normal (wrist, index MCP and pinky MCP)
@@ -61,7 +63,7 @@ The **joint contract** at the top of the XML is the agreement between phases. It
 - **Fingers:** curl = sum of bend angles along each finger's landmarks, mapped to 0…1.57 rad; thumb opposition from thumb-tip to palm distance
 - Unit tests with hand-made landmark sets (e.g. arm straight out → abd ≈ 90°)
 
-### Phase 4: Live mirroring
+### Phase 4: Live mirroring ✅ (calibration still to do)
 - `python -m armsim.mirror`: webcam window and MuJoCo viewer side by side, with the arm following you live
 - **Smoothing:** One-Euro filter per joint (smooth when still, responsive when moving fast)
 - **Safety:** clamp to joint ranges, limit how fast a joint may move, hold the last pose when tracking is lost
@@ -82,8 +84,10 @@ armsim/sim.py             ArmSim wrapper (set_target / step / read angles)
 armsim/view.py            Phase 1 viewer + demo
 armsim/tracking.py        Phase 2: ArmTracker (pose + hand landmarkers)
 armsim/track.py           Phase 2: webcam window with skeleton + HUD
-armsim/retarget.py        Phase 3 (todo)
-armsim/mirror.py          Phase 4 (todo)
+armsim/retarget.py        Phase 3: Retargeter (landmarks -> 13 joint angles)
+armsim/filters.py         Phase 4: One-Euro filter + speed limit
+armsim/mirror.py          Phase 4: live mirroring app
+scripts/check_retarget.py retargeting round-trip test
 scripts/check_model.py    headless model checks
 scripts/download_models.py  fetch MediaPipe .task files
 assets/                   downloaded .task files (git-ignored)
