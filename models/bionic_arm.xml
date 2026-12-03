@@ -1,0 +1,201 @@
+<!--
+  Bionic Arm - simulated anthropomorphic RIGHT arm (MuJoCo MJCF)
+
+  WORLD FRAME
+    +x = forward (the direction the robot faces)
+    +y = robot's LEFT      (so the right arm lives on the -y side)
+    +z = up
+
+  ZERO POSE (all joints = 0)
+    Arm hangs straight down at the side, elbow straight,
+    palm facing the body (+y), thumb pointing forward (+x), fingers straight down.
+
+  JOINT CONTRACT  (Phase 3 converts tracked landmarks into exactly these angles, radians)
+    shoulder_abd   +  = raise arm sideways, away from the body (toward -y)
+    shoulder_flex  +  = raise arm forward (toward +x)
+    shoulder_rot   +  = rotate upper arm about its own axis (internal rotation, forearm swings toward body when elbow bent)
+    elbow          +  = bend elbow (forearm comes forward/up)
+    forearm_rot    +  = twist forearm about its own axis (pronation: palm turns backward)
+    wrist_flex     +  = bend wrist toward the palm side
+    wrist_dev      +  = tilt hand toward the thumb (radial deviation)
+    <finger>_1     +  = curl finger toward the palm   (finger_2, finger_3 follow via equality constraints)
+    thumb_opp      +  = swing thumb in front of the palm
+    thumb_1        +  = fold thumb toward the fingers (thumb_2, thumb_3 follow)
+
+  One position actuator per controllable DOF (13 total). Each actuator's control
+  range equals its joint's range (inheritrange), so a slider value IS a target angle.
+-->
+<mujoco model="bionic_arm">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+
+  <visual>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.6 0.6 0.6"/>
+    <global offwidth="1280" offheight="720" azimuth="200" elevation="-15"/>
+  </visual>
+
+  <asset>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.25 0.32 0.42" rgb2="0.05 0.06 0.08" width="512" height="512"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.18 0.2 0.23" rgb2="0.13 0.15 0.17" width="512" height="512"/>
+    <material name="floor" texture="grid" texrepeat="8 8" reflectance="0.1"/>
+    <material name="shell" rgba="0.85 0.87 0.9 1" specular="0.6" shininess="0.6"/>
+    <material name="joint" rgba="0.15 0.45 0.85 1" specular="0.5"/>
+    <material name="dark"  rgba="0.2 0.22 0.25 1"/>
+  </asset>
+
+  <default>
+    <!-- Robot parts do not collide with each other (keeps the sim simple and stable). -->
+    <geom contype="0" conaffinity="0" density="500" material="shell"/>
+    <default class="arm">
+      <joint damping="4" armature="0.05"/>
+      <position kp="300" inheritrange="1"/>
+    </default>
+    <default class="wrist">
+      <joint damping="0.5" armature="0.01"/>
+      <position kp="30" inheritrange="1"/>
+    </default>
+    <default class="finger">
+      <joint axis="1 0 0" range="0 1.57" damping="0.02" armature="0.001"/>
+      <position kp="2" inheritrange="1"/>
+      <geom type="capsule" size="0.0085" material="shell"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light pos="1 -1 3" dir="-0.3 0.3 -1" diffuse="0.7 0.7 0.7"/>
+    <geom name="floor" type="plane" size="3 3 0.1" material="floor" contype="1" conaffinity="1"/>
+
+    <!-- Static stand / torso so the arm has something to hang from -->
+    <body name="torso" pos="0 0 0">
+      <geom type="cylinder" fromto="0 0 0 0 0 1.05" size="0.05" material="dark"/>
+      <geom type="box" pos="0 0 1.25" size="0.1 0.17 0.22" material="dark"/>
+      <geom type="sphere" pos="0 0 1.62" size="0.1" material="dark"/>
+
+      <!-- ================= RIGHT ARM ================= -->
+      <body name="upper_arm" pos="0 -0.22 1.42">
+        <joint name="shoulder_abd"  class="arm" axis="-1 0 0" range="-0.5 3.0"/>
+        <joint name="shoulder_flex" class="arm" axis="0 -1 0" range="-1.0 3.0"/>
+        <joint name="shoulder_rot"  class="arm" axis="0 0 1"  range="-1.57 1.57"/>
+        <geom type="sphere" size="0.05" material="joint"/>
+        <geom type="capsule" fromto="0 0 -0.03 0 0 -0.27" size="0.04"/>
+
+        <body name="forearm" pos="0 0 -0.30">
+          <joint name="elbow" class="arm" axis="0 -1 0" range="0 2.5"/>
+          <geom type="sphere" size="0.042" material="joint"/>
+          <joint name="forearm_rot" class="wrist" axis="0 0 1" range="-1.57 1.57"/>
+          <geom type="capsule" fromto="0 0 -0.03 0 0 -0.25" size="0.034"/>
+
+          <body name="hand" pos="0 0 -0.27">
+            <joint name="wrist_flex" class="wrist" axis="1 0 0"  range="-1.2 1.2"/>
+            <joint name="wrist_dev"  class="wrist" axis="0 -1 0" range="-0.5 0.4"/>
+            <geom type="sphere" size="0.028" material="joint"/>
+            <!-- palm: wide along x (thumb side at +x), thin along y (palm face at +y) -->
+            <geom name="palm" type="box" pos="0 0 -0.05" size="0.042 0.014 0.045"/>
+
+            <!-- Fingers: base at the bottom edge of the palm, spread along x -->
+            <body name="index_1" pos="0.03 0 -0.095">
+              <joint name="index_1" class="finger"/>
+              <geom class="finger" fromto="0 0 0 0 0 -0.042"/>
+              <body name="index_2" pos="0 0 -0.042">
+                <joint name="index_2" class="finger"/>
+                <geom class="finger" fromto="0 0 0 0 0 -0.026"/>
+                <body name="index_3" pos="0 0 -0.026">
+                  <joint name="index_3" class="finger"/>
+                  <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                </body>
+              </body>
+            </body>
+
+            <body name="middle_1" pos="0.01 0 -0.097">
+              <joint name="middle_1" class="finger"/>
+              <geom class="finger" fromto="0 0 0 0 0 -0.046"/>
+              <body name="middle_2" pos="0 0 -0.046">
+                <joint name="middle_2" class="finger"/>
+                <geom class="finger" fromto="0 0 0 0 0 -0.029"/>
+                <body name="middle_3" pos="0 0 -0.029">
+                  <joint name="middle_3" class="finger"/>
+                  <geom class="finger" fromto="0 0 0 0 0 -0.021"/>
+                </body>
+              </body>
+            </body>
+
+            <body name="ring_1" pos="-0.01 0 -0.095">
+              <joint name="ring_1" class="finger"/>
+              <geom class="finger" fromto="0 0 0 0 0 -0.043"/>
+              <body name="ring_2" pos="0 0 -0.043">
+                <joint name="ring_2" class="finger"/>
+                <geom class="finger" fromto="0 0 0 0 0 -0.027"/>
+                <body name="ring_3" pos="0 0 -0.027">
+                  <joint name="ring_3" class="finger"/>
+                  <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                </body>
+              </body>
+            </body>
+
+            <body name="pinky_1" pos="-0.03 0 -0.09">
+              <joint name="pinky_1" class="finger"/>
+              <geom class="finger" fromto="0 0 0 0 0 -0.033"/>
+              <body name="pinky_2" pos="0 0 -0.033">
+                <joint name="pinky_2" class="finger"/>
+                <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                <body name="pinky_3" pos="0 0 -0.02">
+                  <joint name="pinky_3" class="finger"/>
+                  <geom class="finger" fromto="0 0 0 0 0 -0.018"/>
+                </body>
+              </body>
+            </body>
+
+            <!-- Thumb: base on the +x side of the palm, angled 45 deg forward-down.
+                 Local -z runs along the thumb, local x is the curl axis. -->
+            <body name="thumb_base" pos="0.04 0.008 -0.02" euler="0 -0.785 0">
+              <joint name="thumb_opp" class="finger" range="0 1.2"/>
+              <geom type="sphere" size="0.012" material="joint"/>
+              <body name="thumb_1" pos="0 0 -0.01">
+                <joint name="thumb_1" class="finger" axis="0 1 0" range="0 1.0"/>
+                <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.04"/>
+                <body name="thumb_2" pos="0 0 -0.04">
+                  <joint name="thumb_2" class="finger" axis="0 1 0" range="0 1.0"/>
+                  <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.03"/>
+                  <body name="thumb_3" pos="0 0 -0.03">
+                    <joint name="thumb_3" class="finger" axis="0 1 0" range="0 1.0"/>
+                    <geom class="finger" fromto="0 0 0 0 0 -0.024"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <!-- Finger coupling: middle & tip joints follow the base joint (like a tendon-driven bionic finger). -->
+  <equality>
+    <joint joint1="index_2"  joint2="index_1"  polycoef="0 1.0 0 0 0"/>
+    <joint joint1="index_3"  joint2="index_1"  polycoef="0 0.8 0 0 0"/>
+    <joint joint1="middle_2" joint2="middle_1" polycoef="0 1.0 0 0 0"/>
+    <joint joint1="middle_3" joint2="middle_1" polycoef="0 0.8 0 0 0"/>
+    <joint joint1="ring_2"   joint2="ring_1"   polycoef="0 1.0 0 0 0"/>
+    <joint joint1="ring_3"   joint2="ring_1"   polycoef="0 0.8 0 0 0"/>
+    <joint joint1="pinky_2"  joint2="pinky_1"  polycoef="0 1.0 0 0 0"/>
+    <joint joint1="pinky_3"  joint2="pinky_1"  polycoef="0 0.8 0 0 0"/>
+    <joint joint1="thumb_2"  joint2="thumb_1"  polycoef="0 0.9 0 0 0"/>
+    <joint joint1="thumb_3"  joint2="thumb_1"  polycoef="0 0.7 0 0 0"/>
+  </equality>
+
+  <actuator>
+    <position name="shoulder_abd"  joint="shoulder_abd"  class="arm"/>
+    <position name="shoulder_flex" joint="shoulder_flex" class="arm"/>
+    <position name="shoulder_rot"  joint="shoulder_rot"  class="arm" kp="150"/>
+    <position name="elbow"         joint="elbow"         class="arm" kp="200"/>
+    <position name="forearm_rot"   joint="forearm_rot"   class="wrist"/>
+    <position name="wrist_flex"    joint="wrist_flex"    class="wrist"/>
+    <position name="wrist_dev"     joint="wrist_dev"     class="wrist"/>
+    <position name="index"         joint="index_1"       class="finger"/>
+    <position name="middle"        joint="middle_1"      class="finger"/>
+    <position name="ring"          joint="ring_1"        class="finger"/>
+    <position name="pinky"         joint="pinky_1"       class="finger"/>
+    <position name="thumb_opp"     joint="thumb_opp"     class="finger"/>
+    <position name="thumb"         joint="thumb_1"       class="finger"/>
+  </actuator>
+</mujoco>

@@ -1,0 +1,62 @@
+"""Thin wrapper around the MuJoCo model of the bionic arm.
+
+Everything else in the project talks to the arm through this class, using
+actuator names (see the JOINT CONTRACT comment in models/bionic_arm.xml).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import mujoco
+import numpy as np
+
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "bionic_arm.xml"
+
+
+class ArmSim:
+    def __init__(self, model_path: str | Path = MODEL_PATH):
+        self.model = mujoco.MjModel.from_xml_path(str(model_path))
+        self.data = mujoco.MjData(self.model)
+        self.actuator_names = [
+            mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR, i)
+            for i in range(self.model.nu)
+        ]
+        self._act_index = {name: i for i, name in enumerate(self.actuator_names)}
+        self.ctrl_low = self.model.actuator_ctrlrange[:, 0].copy()
+        self.ctrl_high = self.model.actuator_ctrlrange[:, 1].copy()
+        mujoco.mj_forward(self.model, self.data)
+
+    # ---- commanding -------------------------------------------------------
+    def set_target(self, name: str, angle: float) -> None:
+        """Set one actuator's target angle (radians), clipped to its range."""
+        i = self._act_index[name]
+        self.data.ctrl[i] = np.clip(angle, self.ctrl_low[i], self.ctrl_high[i])
+
+    def set_targets(self, targets: dict[str, float]) -> None:
+        for name, angle in targets.items():
+            self.set_target(name, angle)
+
+    def get_targets(self) -> dict[str, float]:
+        return {n: float(self.data.ctrl[i]) for n, i in self._act_index.items()}
+
+    # ---- reading ----------------------------------------------------------
+    def joint_angle(self, joint_name: str) -> float:
+        return float(self.data.joint(joint_name).qpos[0])
+
+    def actuated_angles(self) -> dict[str, float]:
+        """Current angle of the joint each actuator drives, keyed by actuator name."""
+        out = {}
+        for name, i in self._act_index.items():
+            jid = self.model.actuator_trnid[i, 0]
+            out[name] = float(self.data.qpos[self.model.jnt_qposadr[jid]])
+        return out
+
+    # ---- stepping ---------------------------------------------------------
+    def step(self, seconds: float | None = None) -> None:
+        """Advance physics by one timestep, or by `seconds` of sim time."""
+        n = 1 if seconds is None else max(1, int(round(seconds / self.model.opt.timestep)))
+        mujoco.mj_step(self.model, self.data, nstep=n)
+
+    def reset(self) -> None:
+        mujoco.mj_resetData(self.model, self.data)
+        mujoco.mj_forward(self.model, self.data)
