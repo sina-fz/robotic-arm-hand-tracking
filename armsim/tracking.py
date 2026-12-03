@@ -92,7 +92,10 @@ def _to_array(landmarks, with_visibility: bool = False):
 class ArmTracker:
     """Runs pose + hand landmarkers on webcam frames (VIDEO mode, synchronous)."""
 
-    def __init__(self, pose_model: str = "full", max_hands: int = 2):
+    def __init__(self, pose_model: str = "full", max_hands: int = 2, process_width: int = 640):
+        # Frames wider than this are shrunk (keeping the whole field of view) before tracking.
+        # Landmarks come back as 0..1 fractions, so they still line up with the full-size frame.
+        self.process_width = process_width
         pose_path = ASSETS / f"pose_landmarker_{pose_model}.task"
         hand_path = ASSETS / "hand_landmarker.task"
         for p in (pose_path, hand_path):
@@ -122,6 +125,10 @@ class ArmTracker:
         timestamp_ms = max(timestamp_ms, self._last_ts + 1)  # VIDEO mode needs strictly increasing time
         self._last_ts = timestamp_ms
 
+        h, w = frame_bgr.shape[:2]
+        if self.process_width and w > self.process_width:
+            scale = self.process_width / w
+            frame_bgr = cv2.resize(frame_bgr, (self.process_width, round(h * scale)), interpolation=cv2.INTER_AREA)
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         out = TrackingResult(timestamp_ms=timestamp_ms)

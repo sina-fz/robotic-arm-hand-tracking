@@ -55,7 +55,8 @@ def draw_tracking(frame: np.ndarray, res: TrackingResult) -> None:
 
 
 def draw_hud(frame: np.ndarray, res: TrackingResult, fps: float) -> None:
-    """Text panel, drawn AFTER mirroring so it reads correctly."""
+    """Text panel, drawn AFTER mirroring so it reads correctly. Scales with frame size."""
+    k = frame.shape[0] / 480
     lines = [f"FPS {fps:5.1f}"]
     if res.has_arm:
         lines.append(f"RIGHT ARM  tracked   elbow {math.degrees(elbow_angle(res.pose_world)):5.0f} deg")
@@ -71,32 +72,43 @@ def draw_hud(frame: np.ndarray, res: TrackingResult, fps: float) -> None:
         lines.append("RIGHT HAND -- not visible --")
 
     overlay = frame.copy()
-    cv2.rectangle(overlay, (8, 8), (360, 22 + 24 * len(lines)), (0, 0, 0), -1)
+    cv2.rectangle(overlay, (8, 8), (int(360 * k), int((22 + 24 * len(lines)) * k)), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.5, frame, 0.5, 0, frame)
     for i, text in enumerate(lines):
-        cv2.putText(frame, text, (18, 34 + 24 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+        cv2.putText(frame, text, (int(18 * k), int((34 + 24 * i) * k)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.55 * k, (255, 255, 255), max(1, round(k)), cv2.LINE_AA)
 
 
-def open_camera(index: int) -> cv2.VideoCapture:
+def open_camera(index: int, width: int = 1280, height: int = 720) -> cv2.VideoCapture:
     cap = cv2.VideoCapture(index, cv2.CAP_DSHOW)  # DirectShow opens fast on Windows
     if not cap.isOpened():
         cap = cv2.VideoCapture(index)
     if not cap.isOpened():
         raise RuntimeError(f"Could not open camera {index}. Try --camera 1")
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    # Ask for widescreen: on most webcams 640x480 is a CROPPED 4:3 slice of the sensor,
+    # so 1280x720 shows more of the room (MediaPipe downsizes internally, so tracking cost barely changes).
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
     return cap
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--camera", type=int, default=0)
+    ap.add_argument("--width", type=int, default=1280, help="camera width (default 1280)")
+    ap.add_argument("--height", type=int, default=720, help="camera height (default 720)")
     ap.add_argument("--lite", action="store_true", help="use the faster, less accurate pose model")
     ap.add_argument("--frames", type=int, default=0, help="stop after N frames (0 = run until quit)")
     ap.add_argument("--headless", action="store_true", help="no window; print stats (for testing)")
     args = ap.parse_args()
 
-    cap = open_camera(args.camera)
+    cap = open_camera(args.camera, args.width, args.height)
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    print(f"camera {args.camera}: {w}x{h}")
+    win = "Bionic Arm - tracking (q to quit)"
+    if not args.headless:
+        cv2.namedWindow(win, cv2.WINDOW_NORMAL)  # resizable: drag the corner or maximise
+        cv2.resizeWindow(win, w, h)
     mirror = True
     n, arm_hits, hand_hits = 0, 0, 0
     fps, t_prev = 0.0, time.perf_counter()
@@ -120,7 +132,7 @@ def main() -> None:
                 draw_tracking(frame, res)
                 view = cv2.flip(frame, 1) if mirror else frame
                 draw_hud(view, res, fps)
-                cv2.imshow("Bionic Arm - tracking (q to quit)", view)
+                cv2.imshow(win, view)
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27):
                     break
