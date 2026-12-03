@@ -47,7 +47,7 @@ The **joint contract** at the top of the XML is the agreement between phases. It
 - `python -m armsim.view` opens the viewer with a slider per joint, and `--demo` plays a wave and grip animation
 - `scripts/check_model.py`: headless tests for reaching targets, sag under gravity, finger coupling and sign conventions
 
-### Phase 2: Tracking the right arm and hand
+### Phase 2: Tracking the right arm and hand ✅
 - `scripts/download_models.py` fetches `pose_landmarker_full.task` and `hand_landmarker.task`
 - `armsim/tracking.py`: webcam loop that runs **PoseLandmarker** (shoulder 12, elbow 14, wrist 16) and **HandLandmarker** (21 hand points), and selects the **right** hand. Watch out: the image is mirrored, so check handedness labels.
 - Use **world landmarks** (metres, 3D) rather than pixel coordinates for the angle math
@@ -80,11 +80,12 @@ The **joint contract** at the top of the XML is the agreement between phases. It
 models/bionic_arm.xml     the simulated arm (MJCF)
 armsim/sim.py             ArmSim wrapper (set_target / step / read angles)
 armsim/view.py            Phase 1 viewer + demo
-armsim/tracking.py        Phase 2 (todo)
+armsim/tracking.py        Phase 2: ArmTracker (pose + hand landmarkers)
+armsim/track.py           Phase 2: webcam window with skeleton + HUD
 armsim/retarget.py        Phase 3 (todo)
 armsim/mirror.py          Phase 4 (todo)
 scripts/check_model.py    headless model checks
-scripts/download_models.py  Phase 2 (todo)
+scripts/download_models.py  fetch MediaPipe .task files
 assets/                   downloaded .task files (git-ignored)
 ```
 

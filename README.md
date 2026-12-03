@@ -9,6 +9,7 @@ See **[PLAN.md](PLAN.md)** for the full roadmap.
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python scripts\download_models.py   # MediaPipe models -> assets/
 ```
 
 ## Run
@@ -20,6 +21,10 @@ python -m venv .venv
 # Play the wave + grip demo animation
 .venv\Scripts\python -m armsim.view --demo
 
+# Webcam tracking of your right arm + hand (q to quit, m to toggle mirror)
+.venv\Scripts\python -m armsim.track
+.venv\Scripts\python -m armsim.track --lite      # faster on slow laptops
+
 # Headless checks (joint targets, gravity sag, finger coupling, sign conventions)
 .venv\Scripts\python scripts\check_model.py
 ```
@@ -28,7 +33,7 @@ Viewer controls: drag with the left mouse button to rotate, right button to pan,
 
 ## Status
 - [x] Phase 1: simulated arm (13 actuated joints, 5 coupled fingers)
-- [ ] Phase 2: webcam tracking of the right arm and hand
+- [x] Phase 2: webcam tracking of the right arm and hand
 - [ ] Phase 3: landmarks → joint angles
 - [ ] Phase 4: live mirroring
 - [ ] Phase 5: record/replay, hardware bridge
