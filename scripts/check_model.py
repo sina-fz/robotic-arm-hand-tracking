@@ -6,6 +6,7 @@
 2. Worst case: arm held straight out horizontally does not sag much.
 3. Finger coupling: middle/tip joints follow the base joint.
 4. Sign conventions match the JOINT CONTRACT in models/bionic_arm.xml.
+5. No shiver: a small 3 deg target step (like one new tracking frame) barely overshoots.
 """
 from __future__ import annotations
 
@@ -81,6 +82,20 @@ check(site(arm, "middle_3")[1] > tip0[1] + 0.02, "finger curl + moves fingertip 
 settle(arm, {"forearm_rot": 1.0})
 thumb = site(arm, "thumb_1")
 check(thumb[1] > site(arm, "hand")[1] + 0.02, "forearm_rot + (pronation) turns thumb toward the body (+y)")
+
+print("5) No shiver: overshoot on a small 3 deg target step")
+base = {"shoulder_flex": 0.8, "shoulder_abd": 0.3, "elbow": 1.0, "index": 0.6, "thumb": 0.4, "thumb_opp": 0.4}
+for name in arm.actuator_names:
+    settle(arm, base)
+    start = arm.actuated_angles()[name]
+    step = 0.05 if start + 0.05 <= arm.ctrl_high[arm.actuator_names.index(name)] else -0.05
+    arm.set_target(name, start + step)
+    peak = 0.0
+    for _ in range(400):
+        arm.step()
+        peak = max(peak, (arm.actuated_angles()[name] - start) / step)
+    over = (peak - 1) * 100
+    check(over < 5.0, f"{name:14s} overshoot {over:5.1f} %")
 
 print()
 if failures:

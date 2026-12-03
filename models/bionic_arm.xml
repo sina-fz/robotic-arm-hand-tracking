@@ -22,6 +22,9 @@
     thumb_opp      +  = swing thumb in front of the palm
     thumb_1        +  = fold thumb toward the fingers (thumb_2, thumb_3 follow)
 
+  GRAVITY COMPENSATION (gravcomp="1" on every moving body) cancels the arm's weight, like a
+  real servo controller with a gravity feed-forward term, so joints sit exactly on target.
+
   One position actuator per controllable DOF (13 total). Each actuator's control
   range equals its joint's range (inheritrange), so a slider value IS a target angle.
 -->
@@ -46,17 +49,20 @@
   <default>
     <!-- Robot parts do not collide with each other (keeps the sim simple and stable). -->
     <geom contype="0" conaffinity="0" density="500" material="shell"/>
+    <!-- Stiff motors (fast response) with damping tuned for ~critical damping (no overshoot / shiver)
+         on small target steps. Rule: if you scale kp by k, scale damping by sqrt(k).
+         re-tune with scripts/check_model.py section 5 if you change kp or masses. -->
     <default class="arm">
-      <joint damping="4" armature="0.05"/>
-      <position kp="300" inheritrange="1"/>
+      <joint damping="11.3" armature="0.05"/>
+      <position kp="600" inheritrange="1"/>
     </default>
     <default class="wrist">
-      <joint damping="0.5" armature="0.01"/>
-      <position kp="30" inheritrange="1"/>
+      <joint damping="1.77" armature="0.01"/>
+      <position kp="60" inheritrange="1"/>
     </default>
     <default class="finger">
-      <joint axis="1 0 0" range="0 1.57" damping="0.02" armature="0.001"/>
-      <position kp="2" inheritrange="1"/>
+      <joint axis="1 0 0" range="0 1.57" damping="0.085" armature="0.001"/>
+      <position kp="4" inheritrange="1"/>
       <geom type="capsule" size="0.0085" material="shell"/>
     </default>
   </default>
@@ -72,22 +78,22 @@
       <geom type="sphere" pos="0 0 1.62" size="0.1" material="dark"/>
 
       <!-- ================= RIGHT ARM ================= -->
-      <body name="upper_arm" pos="0 -0.22 1.42">
+      <body name="upper_arm" gravcomp="1" pos="0 -0.22 1.42">
         <!-- Order matters: flex (outer) then abd. With this order the only "gimbal lock"
              pose is the arm straight out sideways, not straight forward (see PLAN.md, Phase 3). -->
-        <joint name="shoulder_flex" class="arm" axis="0 -1 0" range="-1.0 3.0"/>
-        <joint name="shoulder_abd"  class="arm" axis="-1 0 0" range="-0.5 1.8"/>
+        <joint name="shoulder_flex" class="arm" axis="0 -1 0" range="-1.0 3.0" damping="20"/>
+        <joint name="shoulder_abd"  class="arm" axis="-1 0 0" range="-0.5 1.8" damping="20"/>
         <joint name="shoulder_rot"  class="arm" axis="0 0 1"  range="-1.57 1.57"/>
         <geom type="sphere" size="0.05" material="joint"/>
         <geom type="capsule" fromto="0 0 -0.03 0 0 -0.27" size="0.04"/>
 
-        <body name="forearm" pos="0 0 -0.30">
+        <body name="forearm" gravcomp="1" pos="0 0 -0.30">
           <joint name="elbow" class="arm" axis="0 -1 0" range="0 2.5"/>
           <geom type="sphere" size="0.042" material="joint"/>
           <joint name="forearm_rot" class="wrist" axis="0 0 1" range="-1.57 1.57"/>
           <geom type="capsule" fromto="0 0 -0.03 0 0 -0.25" size="0.034"/>
 
-          <body name="hand" pos="0 0 -0.27">
+          <body name="hand" gravcomp="1" pos="0 0 -0.27">
             <joint name="wrist_flex" class="wrist" axis="1 0 0"  range="-1.2 1.2"/>
             <joint name="wrist_dev"  class="wrist" axis="0 -1 0" range="-0.5 0.4"/>
             <geom type="sphere" size="0.028" material="joint"/>
@@ -95,52 +101,52 @@
             <geom name="palm" type="box" pos="0 0 -0.05" size="0.042 0.014 0.045"/>
 
             <!-- Fingers: base at the bottom edge of the palm, spread along x -->
-            <body name="index_1" pos="0.03 0 -0.095">
+            <body name="index_1" gravcomp="1" pos="0.03 0 -0.095">
               <joint name="index_1" class="finger"/>
               <geom class="finger" fromto="0 0 0 0 0 -0.042"/>
-              <body name="index_2" pos="0 0 -0.042">
+              <body name="index_2" gravcomp="1" pos="0 0 -0.042">
                 <joint name="index_2" class="finger"/>
                 <geom class="finger" fromto="0 0 0 0 0 -0.026"/>
-                <body name="index_3" pos="0 0 -0.026">
+                <body name="index_3" gravcomp="1" pos="0 0 -0.026">
                   <joint name="index_3" class="finger"/>
                   <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
                 </body>
               </body>
             </body>
 
-            <body name="middle_1" pos="0.01 0 -0.097">
+            <body name="middle_1" gravcomp="1" pos="0.01 0 -0.097">
               <joint name="middle_1" class="finger"/>
               <geom class="finger" fromto="0 0 0 0 0 -0.046"/>
-              <body name="middle_2" pos="0 0 -0.046">
+              <body name="middle_2" gravcomp="1" pos="0 0 -0.046">
                 <joint name="middle_2" class="finger"/>
                 <geom class="finger" fromto="0 0 0 0 0 -0.029"/>
-                <body name="middle_3" pos="0 0 -0.029">
+                <body name="middle_3" gravcomp="1" pos="0 0 -0.029">
                   <joint name="middle_3" class="finger"/>
                   <geom class="finger" fromto="0 0 0 0 0 -0.021"/>
                 </body>
               </body>
             </body>
 
-            <body name="ring_1" pos="-0.01 0 -0.095">
+            <body name="ring_1" gravcomp="1" pos="-0.01 0 -0.095">
               <joint name="ring_1" class="finger"/>
               <geom class="finger" fromto="0 0 0 0 0 -0.043"/>
-              <body name="ring_2" pos="0 0 -0.043">
+              <body name="ring_2" gravcomp="1" pos="0 0 -0.043">
                 <joint name="ring_2" class="finger"/>
                 <geom class="finger" fromto="0 0 0 0 0 -0.027"/>
-                <body name="ring_3" pos="0 0 -0.027">
+                <body name="ring_3" gravcomp="1" pos="0 0 -0.027">
                   <joint name="ring_3" class="finger"/>
                   <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
                 </body>
               </body>
             </body>
 
-            <body name="pinky_1" pos="-0.03 0 -0.09">
+            <body name="pinky_1" gravcomp="1" pos="-0.03 0 -0.09">
               <joint name="pinky_1" class="finger"/>
               <geom class="finger" fromto="0 0 0 0 0 -0.033"/>
-              <body name="pinky_2" pos="0 0 -0.033">
+              <body name="pinky_2" gravcomp="1" pos="0 0 -0.033">
                 <joint name="pinky_2" class="finger"/>
                 <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
-                <body name="pinky_3" pos="0 0 -0.02">
+                <body name="pinky_3" gravcomp="1" pos="0 0 -0.02">
                   <joint name="pinky_3" class="finger"/>
                   <geom class="finger" fromto="0 0 0 0 0 -0.018"/>
                 </body>
@@ -149,16 +155,16 @@
 
             <!-- Thumb: base on the +x side of the palm, angled 45 deg forward-down.
                  Local -z runs along the thumb, local x is the curl axis. -->
-            <body name="thumb_base" pos="0.04 0.008 -0.02" euler="0 -0.785 0">
-              <joint name="thumb_opp" class="finger" range="0 1.2"/>
+            <body name="thumb_base" gravcomp="1" pos="0.04 0.008 -0.02" euler="0 -0.785 0">
+              <joint name="thumb_opp" class="finger" range="0 1.2" damping="0.17"/>
               <geom type="sphere" size="0.012" material="joint"/>
-              <body name="thumb_1" pos="0 0 -0.01">
+              <body name="thumb_1" gravcomp="1" pos="0 0 -0.01">
                 <joint name="thumb_1" class="finger" axis="0 1 0" range="0 1.0"/>
                 <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.04"/>
-                <body name="thumb_2" pos="0 0 -0.04">
+                <body name="thumb_2" gravcomp="1" pos="0 0 -0.04">
                   <joint name="thumb_2" class="finger" axis="0 1 0" range="0 1.0"/>
                   <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.03"/>
-                  <body name="thumb_3" pos="0 0 -0.03">
+                  <body name="thumb_3" gravcomp="1" pos="0 0 -0.03">
                     <joint name="thumb_3" class="finger" axis="0 1 0" range="0 1.0"/>
                     <geom class="finger" fromto="0 0 0 0 0 -0.024"/>
                   </body>
@@ -188,8 +194,8 @@
   <actuator>
     <position name="shoulder_flex" joint="shoulder_flex" class="arm"/>
     <position name="shoulder_abd"  joint="shoulder_abd"  class="arm"/>
-    <position name="shoulder_rot"  joint="shoulder_rot"  class="arm" kp="150"/>
-    <position name="elbow"         joint="elbow"         class="arm" kp="200"/>
+    <position name="shoulder_rot"  joint="shoulder_rot"  class="arm" kp="300"/>
+    <position name="elbow"         joint="elbow"         class="arm" kp="400"/>
     <position name="forearm_rot"   joint="forearm_rot"   class="wrist"/>
     <position name="wrist_flex"    joint="wrist_flex"    class="wrist"/>
     <position name="wrist_dev"     joint="wrist_dev"     class="wrist"/>
