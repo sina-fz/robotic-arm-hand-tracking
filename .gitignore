@@ -1,0 +1,18 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Downloaded MediaPipe model files (fetched by scripts/download_models.py)
+assets/*.task
+
+# Recordings & local output
+recordings/
+*.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
