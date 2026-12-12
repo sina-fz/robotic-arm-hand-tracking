@@ -15,6 +15,8 @@ MODELS = {
     "pose_landmarker_full.task": f"{BASE}/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
     "pose_landmarker_lite.task": f"{BASE}/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
     "hand_landmarker.task": f"{BASE}/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
+    # Default tracker since Phase 6: body + both hands + face in one model
+    "holistic_landmarker.task": f"{BASE}/holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task",
 }
 
 
