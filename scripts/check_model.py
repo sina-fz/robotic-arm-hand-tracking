@@ -1,12 +1,13 @@
-"""Headless sanity checks for the arm model (no window needed).
+"""Headless sanity checks for the robot model (no window needed).
 
     python scripts/check_model.py
 
 1. Every actuator reaches its target (with gravity on) within tolerance.
-2. Worst case: arm held straight out horizontally does not sag much.
+2. Worst case: each arm held straight out horizontally does not sag.
 3. Finger coupling: middle/tip joints follow the base joint.
-4. Sign conventions match the JOINT CONTRACT in models/bionic_arm.xml.
-5. No shiver: a small 3 deg target step (like one new tracking frame) barely overshoots.
+4. Sign conventions match the JOINT CONTRACT (models/build_model.py), for BOTH arms and the head.
+5. Mirror symmetry: the same angles on both arms give exact mirror-image poses.
+6. No shiver: a small 3 deg target step (like one new tracking frame) barely overshoots.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import math
 import sys
 from pathlib import Path
 
+import mujoco
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -21,10 +23,12 @@ from armsim import ArmSim  # noqa: E402
 
 TOL_DEG = 3.0
 failures: list[str] = []
+SIDES = {"right": ("r_", 1), "left": ("l_", -1)}   # prefix, m (+1 right, -1 left; y is mirrored)
 
 
-def check(cond: bool, msg: str) -> None:
-    print(("  PASS  " if cond else "  FAIL  ") + msg)
+def check(cond: bool, msg: str, quiet: bool = False) -> None:
+    if not cond or not quiet:
+        print(("  PASS  " if cond else "  FAIL  ") + msg)
     if not cond:
         failures.append(msg)
 
@@ -35,67 +39,108 @@ def settle(arm: ArmSim, targets: dict[str, float], seconds: float = 2.0) -> None
     arm.step(seconds)
 
 
-def site(arm: ArmSim, body: str) -> np.ndarray:
+def pos(arm: ArmSim, body: str) -> np.ndarray:
     return arm.data.body(body).xpos.copy()
 
 
-print("1) Each actuator reaches mid-range and near-limit targets")
 arm = ArmSim()
+print(f"model: {arm.model.nu} actuators")
+
+print("1) Each actuator reaches mid-range and near-limit targets (only failures printed)")
+worst = 0.0
 for i, name in enumerate(arm.actuator_names):
     lo, hi = arm.ctrl_low[i], arm.ctrl_high[i]
-    for frac in (0.5, 0.9):
+    for frac in (0.3, 0.9):
         target = lo + frac * (hi - lo)
         settle(arm, {name: target})
         err = math.degrees(abs(arm.actuated_angles()[name] - target))
-        check(err < TOL_DEG, f"{name:14s} target {math.degrees(target):7.1f} deg  error {err:5.2f} deg")
+        worst = max(worst, err)
+        check(err < TOL_DEG, f"{name:16s} target {math.degrees(target):7.1f} deg  error {err:5.2f} deg", quiet=True)
+check(worst < TOL_DEG, f"all {arm.model.nu} actuators within {TOL_DEG} deg (worst {worst:.2f} deg)")
 
 print("2) Worst-case gravity load: arm straight out to the side / forward")
-for pose in ({"shoulder_abd": math.pi / 2}, {"shoulder_flex": math.pi / 2}):
-    settle(arm, pose, 3.0)
-    (name, target), = pose.items()
-    err = math.degrees(abs(arm.actuated_angles()[name] - target))
-    check(err < TOL_DEG, f"{name} held at 90 deg, sag {err:.2f} deg")
+for p, _ in SIDES.values():
+    for j in ("shoulder_abd", "shoulder_flex"):
+        settle(arm, {p + j: math.pi / 2}, 3.0)
+        err = math.degrees(abs(arm.actuated_angles()[p + j] - math.pi / 2))
+        check(err < TOL_DEG, f"{p + j} held at 90 deg, sag {err:.2f} deg")
 
 print("3) Finger coupling")
-settle(arm, {"index": 1.0, "thumb": 0.8})
-check(abs(arm.joint_angle("index_2") - 1.0) < 0.05, f"index_2 follows index_1 (={arm.joint_angle('index_2'):.3f}, want 1.0)")
-check(abs(arm.joint_angle("index_3") - 0.8) < 0.05, f"index_3 = 0.8*index_1 (={arm.joint_angle('index_3'):.3f}, want 0.8)")
-check(abs(arm.joint_angle("thumb_2") - 0.72) < 0.05, f"thumb_2 = 0.9*thumb_1 (={arm.joint_angle('thumb_2'):.3f}, want 0.72)")
+for p, _ in SIDES.values():
+    settle(arm, {p + "index": 1.0, p + "thumb": 0.8})
+    a = {j: arm.joint_angle(p + j) for j in ("index_2", "index_3", "thumb_2")}
+    check(abs(a["index_2"] - 1.0) < 0.05 and abs(a["index_3"] - 0.8) < 0.05 and abs(a["thumb_2"] - 0.72) < 0.05,
+          f"{p}index_2/3 = 1.0/0.8 x base, thumb_2 = 0.9 x base  (got {a['index_2']:.2f}/{a['index_3']:.2f}, {a['thumb_2']:.2f})")
 
-print("4) Sign conventions (positive angle moves the expected way)")
-settle(arm, {})
-hand0, tip0 = site(arm, "hand"), site(arm, "middle_3")
-settle(arm, {"shoulder_abd": 1.0})
-check(site(arm, "hand")[1] < hand0[1] - 0.1, "shoulder_abd + moves hand outward (-y)")
-settle(arm, {"shoulder_flex": 1.0})
-check(site(arm, "hand")[0] > hand0[0] + 0.1, "shoulder_flex + moves hand forward (+x)")
-settle(arm, {"elbow": 1.5})
-check(site(arm, "hand")[0] > hand0[0] + 0.1, "elbow + brings forearm forward (+x)")
-settle(arm, {"elbow": 1.5, "shoulder_rot": 1.0})
-check(site(arm, "hand")[1] > -0.22 + 0.05, "shoulder_rot + swings bent forearm toward body (+y)")
-settle(arm, {"wrist_dev": 0.4})
-check(site(arm, "middle_3")[0] > tip0[0] + 0.01, "wrist_dev + tilts hand toward thumb (+x)")
-settle(arm, {"wrist_flex": 1.0})
-check(site(arm, "middle_3")[1] > tip0[1] + 0.05, "wrist_flex + bends hand toward palm side (+y)")
-settle(arm, {"middle": 1.2})
-check(site(arm, "middle_3")[1] > tip0[1] + 0.02, "finger curl + moves fingertip toward palm side (+y)")
-settle(arm, {"forearm_rot": 1.0})
-thumb = site(arm, "thumb_1")
-check(thumb[1] > site(arm, "hand")[1] + 0.02, "forearm_rot + (pronation) turns thumb toward the body (+y)")
+print("4) Sign conventions (positive angle moves the expected way), both arms")
+for side, (p, m) in SIDES.items():
+    settle(arm, {})
+    sh = pos(arm, p + "upper_arm")
+    hand0, tip0, idx0 = pos(arm, p + "hand"), pos(arm, p + "middle_3"), pos(arm, p + "index_3")
+    out = lambda v: -m * v[1]       # "away from the body" coordinate
+    palm = lambda v: m * v[1]       # "toward the palm side" coordinate
+    settle(arm, {p + "shoulder_abd": 1.0})
+    check(out(pos(arm, p + "hand")) > out(hand0) + 0.1, f"{side}: shoulder_abd + raises arm away from the body")
+    settle(arm, {p + "shoulder_flex": 1.0})
+    check(pos(arm, p + "hand")[0] > hand0[0] + 0.1, f"{side}: shoulder_flex + raises arm forward")
+    settle(arm, {p + "elbow": 1.5})
+    check(pos(arm, p + "hand")[0] > hand0[0] + 0.1, f"{side}: elbow + brings forearm forward")
+    settle(arm, {p + "elbow": 1.5, p + "shoulder_rot": 1.0})
+    check(out(pos(arm, p + "hand")) < out(sh) - 0.05, f"{side}: shoulder_rot + swings bent forearm toward the body")
+    settle(arm, {p + "wrist_dev": 0.4})
+    check(pos(arm, p + "middle_3")[0] > tip0[0] + 0.01, f"{side}: wrist_dev + tilts hand toward the thumb (+x)")
+    settle(arm, {p + "wrist_flex": 1.0})
+    check(palm(pos(arm, p + "middle_3")) > palm(tip0) + 0.05, f"{side}: wrist_flex + bends hand toward the palm")
+    settle(arm, {p + "middle": 1.2})
+    check(palm(pos(arm, p + "middle_3")) > palm(tip0) + 0.02, f"{side}: finger curl + closes toward the palm")
+    settle(arm, {p + "index_spread": 0.3})
+    check(pos(arm, p + "index_3")[0] > idx0[0] + 0.01, f"{side}: index_spread + moves finger toward the thumb (+x)")
+    settle(arm, {p + "forearm_rot": 1.0})
+    check(out(pos(arm, p + "thumb_1")) < out(pos(arm, p + "hand")) - 0.02,
+          f"{side}: forearm_rot + (pronation) turns the thumb toward the body")
 
-print("5) No shiver: overshoot on a small 3 deg target step")
-base = {"shoulder_flex": 0.8, "shoulder_abd": 0.3, "elbow": 1.0, "index": 0.6, "thumb": 0.4, "thumb_opp": 0.4}
-for name in arm.actuator_names:
+print("4b) Head")
+def face_dir(arm):
+    return arm.data.body("head").xmat.reshape(3, 3)[:, 0]   # head's forward (+x) axis in world
+settle(arm, {"neck_yaw": 0.5}); check(face_dir(arm)[1] > 0.3, "neck_yaw + turns head to the robot's left (+y)")
+settle(arm, {"neck_pitch": 0.5}); check(face_dir(arm)[2] < -0.3, "neck_pitch + looks down")
+settle(arm, {"neck_roll": 0.4})
+check(arm.data.body("head").xmat.reshape(3, 3)[:, 2][1] < -0.2, "neck_roll + tilts head toward the right shoulder (-y)")
+
+print("5) Mirror symmetry: same angles on both arms -> mirror-image poses")
+rng = np.random.default_rng(0)
+worst_mm = 0.0
+for _ in range(20):
+    q = {}
+    for i, name in enumerate(arm.actuator_names):
+        if name.startswith("r_"):
+            v = rng.uniform(arm.ctrl_low[i], arm.ctrl_high[i])
+            q[name], q["l_" + name[2:]] = v, v
+    settle(arm, q, 1.5)
+    for b in range(arm.model.nbody):
+        name = mujoco.mj_id2name(arm.model, mujoco.mjtObj.mjOBJ_BODY, b)
+        if name and name.startswith("r_"):
+            r, l = pos(arm, name), pos(arm, "l_" + name[2:])
+            worst_mm = max(worst_mm, 1000 * np.abs(r - l * np.array([1, -1, 1])).max())
+check(worst_mm < 1.0, f"left arm is the exact mirror of the right (worst body mismatch {worst_mm:.3f} mm)")
+
+print("6) No shiver: overshoot on a small 3 deg target step (only failures printed)")
+base = {"r_shoulder_flex": 0.8, "r_shoulder_abd": 0.3, "r_elbow": 1.0, "r_index": 0.6, "r_thumb": 0.4, "r_thumb_opp": 0.4,
+        "l_shoulder_flex": 0.8, "l_shoulder_abd": 0.3, "l_elbow": 1.0, "l_index": 0.6, "l_thumb": 0.4, "l_thumb_opp": 0.4}
+worst_over = 0.0
+for i, name in enumerate(arm.actuator_names):
     settle(arm, base)
     start = arm.actuated_angles()[name]
-    step = 0.05 if start + 0.05 <= arm.ctrl_high[arm.actuator_names.index(name)] else -0.05
+    step = 0.05 if start + 0.05 <= arm.ctrl_high[i] else -0.05
     arm.set_target(name, start + step)
     peak = 0.0
     for _ in range(400):
         arm.step()
         peak = max(peak, (arm.actuated_angles()[name] - start) / step)
     over = (peak - 1) * 100
-    check(over < 5.0, f"{name:14s} overshoot {over:5.1f} %")
+    worst_over = max(worst_over, over)
+    check(over < 5.0, f"{name:16s} overshoot {over:5.1f} %", quiet=True)
+check(worst_over < 5.0, f"all {arm.model.nu} actuators overshoot < 5 % (worst {worst_over:.1f} %)")
 
 print()
 if failures:
