@@ -39,9 +39,14 @@ class OneEuro:
 
 
 class JointFilter:
-    """One Euro per joint, plus a speed limit (rad/s) as a safety net for real servos later."""
+    """One Euro per joint, plus an optional speed limit (rad/s).
 
-    def __init__(self, min_cutoff: float = 0.5, beta: float = 3.0, max_speed: float = 8.0,
+    The speed limit is OFF by default: a fast human flick reaches ~15 rad/s, and an 8 rad/s cap
+    added ~27 ms of lag on fast moves. Turn it on (set it to the servo's real top speed) when
+    driving physical hardware.
+    """
+
+    def __init__(self, min_cutoff: float = 0.5, beta: float = 3.0, max_speed: float | None = None,
                  per_joint_cutoff: dict[str, float] | None = None):
         self.params = (min_cutoff, beta)
         self.per_joint_cutoff = per_joint_cutoff or {}
@@ -58,7 +63,7 @@ class JointFilter:
             if f is None:
                 f = self.filters[name] = OneEuro(self.per_joint_cutoff.get(name, self.params[0]), self.params[1])
             v = f(value, t)
-            if name in self.last and dt > 0:
+            if self.max_speed and name in self.last and dt > 0:
                 step = self.max_speed * dt
                 v = min(max(v, self.last[name] - step), self.last[name] + step)
             out[name] = self.last[name] = v
