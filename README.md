@@ -1,6 +1,6 @@
 # Robotic Arm – Hand Tracking
 
-A simulated bionic arm (MuJoCo) that will mirror your right arm and hand from a webcam (MediaPipe). Built for the Bionic Arm club.
+A simulated bionic robot (MuJoCo) that mirrors your **arms, hands (including finger spread) and head** live from a webcam (MediaPipe Holistic). Built for the Bionic Arm club.
 
 See **[PLAN.md](PLAN.md)** for the full roadmap.
 
@@ -15,27 +15,35 @@ python -m venv .venv
 ## Run
 
 ```powershell
-# Open the arm in the 3D viewer. Use the "Control" panel on the right to move each joint with sliders.
+# Open the robot in the 3D viewer. Use the "Control" panel on the right to move each joint with sliders.
 .venv\Scripts\python -m armsim.view
 
-# Play the wave + grip demo animation
+# Demo animation: right arm waves and makes a fist, left hand spreads its fingers, head looks around
 .venv\Scripts\python -m armsim.view --demo
 
-# >>> LIVE MIRRORING: the robot copies your right arm + hand <<<
-#     c = calibrate (hold still with open hand, then fist)   p = pause   q = quit
+# >>> LIVE MIRRORING: the robot copies both arms, hands and your head <<<
+#     c = calibrate (hold still with open hands, then fists)   p = pause   q = quit
 .venv\Scripts\python -m armsim.mirror
+.venv\Scripts\python -m armsim.mirror --arms right    # right arm only
+.venv\Scripts\python -m armsim.mirror --backend split # original pose + hand models
 .venv\Scripts\python -m armsim.mirror --beta 5   # snappier, a bit more jitter (default 3)
 
 # Webcam tracking only (skeleton + angles, no robot) (q to quit, m to toggle mirror)
 .venv\Scripts\python -m armsim.track
-.venv\Scripts\python -m armsim.track --lite      # faster on slow laptops
+.venv\Scripts\python -m armsim.track --backend split
 
-# Headless checks (joint targets, gravity sag, finger coupling, sign conventions)
+# Compare trackers on the same frames (hold both hands up, keep still for 10 s)
+.venv\Scripts\python scripts\compare_trackers.py
+
+# Rebuild the robot after editing models/build_model.py
+.venv\Scripts\python models\build_model.py
+# Headless checks (targets, gravity sag, coupling, signs on both arms + head, mirror symmetry, overshoot)
 .venv\Scripts\python scripts\check_model.py
 # Retargeting round-trip test (robot poses -> fake landmarks -> angles back)
 .venv\Scripts\python scripts\check_retarget.py
 ```
 
+Viewer panels are hidden for a clean view: **Tab** shows or hides the left panel, and **Shift+Tab** shows or hides the right one (Joint and Control sliders).
 Viewer controls: drag with the left mouse button to rotate, right button to pan, and scroll to zoom. Double-click a part to select it.
 
 ## Status
@@ -43,4 +51,5 @@ Viewer controls: drag with the left mouse button to rotate, right button to pan,
 - [x] Phase 2: webcam tracking of the right arm and hand
 - [x] Phase 3: landmarks → joint angles
 - [x] Phase 4: live mirroring
+- [x] Phase 6: both arms, head, finger spread, Holistic tracking, seated mode
 - [ ] Phase 5: record/replay, hardware bridge
