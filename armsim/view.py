@@ -2,6 +2,8 @@
 
     python -m armsim.view          # sliders: open the "Control" panel on the right
     python -m armsim.view --demo   # scripted wave + hand open/close animation
+
+Side panels: Tab toggles the left panel, Shift+Tab toggles the right panel.
 """
 from __future__ import annotations
 
@@ -17,26 +19,30 @@ FINGERS = ("index", "middle", "ring", "pinky", "thumb")
 
 
 def demo_targets(t: float) -> dict[str, float]:
-    """A looping 'wave hello, then make a fist' motion."""
+    """A looping animation: the right arm waves and makes a fist, the left arm
+    reaches forward and spreads its fingers, and the head looks around."""
     wave = math.sin(2.0 * t)
     grip = 0.5 * (1 - math.cos(0.8 * t))  # 0..1
+    spread = 0.3 * math.sin(1.3 * t)
     targets = {
-        "shoulder_abd": 1.2 + 0.2 * math.sin(0.5 * t),
-        "shoulder_flex": 0.4,
-        "shoulder_rot": 0.0,
-        "elbow": 1.4 + 0.35 * wave,
-        "forearm_rot": 0.6 * math.sin(0.7 * t),
-        "wrist_flex": 0.3 * wave,
-        "wrist_dev": 0.0,
-        "thumb_opp": 1.0 * grip,
+        # right arm: wave hello, then make a fist
+        "r_shoulder_flex": 0.4, "r_shoulder_abd": 1.2 + 0.2 * math.sin(0.5 * t), "r_shoulder_rot": 0.0,
+        "r_elbow": 1.4 + 0.35 * wave, "r_forearm_rot": 0.6 * math.sin(0.7 * t), "r_wrist_flex": 0.3 * wave,
+        "r_wrist_dev": 0.0, "r_thumb_opp": 1.0 * grip,
+        # left arm: reach forward, open hand with spreading fingers
+        "l_shoulder_flex": 1.2 + 0.3 * math.sin(0.6 * t), "l_shoulder_abd": 0.2, "l_elbow": 0.4,
+        "l_forearm_rot": -0.8, "l_wrist_flex": -0.3,
+        "l_index_spread": spread, "l_ring_spread": -spread, "l_pinky_spread": -1.2 * spread,
+        # head: look around
+        "neck_yaw": 0.6 * math.sin(0.4 * t), "neck_pitch": 0.2 * math.sin(0.9 * t), "neck_roll": 0.15 * math.sin(0.7 * t),
     }
     for f in FINGERS:
-        targets[f] = 1.5 * grip if f != "thumb" else 0.9 * grip
+        targets["r_" + f] = 1.5 * grip if f != "thumb" else 0.9 * grip
     return targets
 
 
 def run_demo(arm: ArmSim) -> None:
-    with mujoco.viewer.launch_passive(arm.model, arm.data) as viewer:
+    with mujoco.viewer.launch_passive(arm.model, arm.data, show_left_ui=False, show_right_ui=False) as viewer:
         start = time.perf_counter()
         while viewer.is_running():
             t = time.perf_counter() - start
@@ -58,7 +64,8 @@ def main() -> None:
         run_demo(arm)
     else:
         # The built-in viewer shows one slider per actuator in its Control panel.
-        mujoco.viewer.launch(arm.model, arm.data)
+        # Only the right panel (it holds the Control sliders); left panel hidden.
+        mujoco.viewer.launch(arm.model, arm.data, show_left_ui=False, show_right_ui=True)
 
 
 if __name__ == "__main__":

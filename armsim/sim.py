@@ -1,7 +1,7 @@
 """Thin wrapper around the MuJoCo model of the bionic arm.
 
 Everything else in the project talks to the arm through this class, using
-actuator names (see the JOINT CONTRACT comment in models/bionic_arm.xml).
+actuator names (see the JOINT CONTRACT at the top of models/build_model.py).
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "bionic_arm.xml"
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "bionic_body.xml"
 
 
 class ArmSim:

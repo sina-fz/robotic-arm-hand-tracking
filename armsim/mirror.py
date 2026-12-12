@@ -1,20 +1,22 @@
-"""Phase 4: LIVE MIRRORING - the simulated arm copies your right arm and hand.
+"""LIVE MIRRORING - the simulated robot copies your arms, hands and head.
 
-    python -m armsim.mirror
-    python -m armsim.mirror --lite          # faster pose model
-    python -m armsim.mirror --no-hand       # arm only (fingers/wrist stay still)
-    python -m armsim.mirror --beta 5        # snappier (less lag, a bit more jitter); default 3
+    python -m armsim.mirror                     # both arms + hands + head (Holistic tracker)
+    python -m armsim.mirror --arms right        # only the right arm (like Phases 1-5)
+    python -m armsim.mirror --no-head           # keep the head still
+    python -m armsim.mirror --no-hand           # arms only (wrists/fingers stay still)
+    python -m armsim.mirror --backend split     # the original pose + hand models
+    python -m armsim.mirror --beta 5            # snappier (less lag, a bit more jitter); default 3
 
 Two windows open: the webcam (with your tracked skeleton) and the MuJoCo 3D view.
 Keys in the webcam window:
-    c = calibrate (about 11 s: hold still with an open hand, then make a fist)
+    c = calibrate (about 11 s: hold still with open hands, then make fists)
     p = pause following     m = toggle mirror     q / Esc = quit
 
 How it runs
-  * A background thread does camera -> MediaPipe -> retarget -> filter (~15-25 Hz).
+  * A background thread does camera -> MediaPipe -> retarget -> filter (~20 Hz).
   * The main thread runs physics and redraws the 3D view at ~60 Hz, always chasing the
     newest targets, so the robot moves smoothly even though tracking is slower.
-  * When tracking is lost, the robot simply holds its last pose.
+  * When tracking of a part is lost, that part simply holds its last pose.
   * A saved calibration (calibration.json) is loaded automatically at start.
 """
 from __future__ import annotations
@@ -35,17 +37,15 @@ from armsim.calibration import Calibration  # noqa: E402
 from armsim.filters import JointFilter  # noqa: E402
 from armsim.retarget import Retargeter  # noqa: E402
 from armsim.sim import ArmSim  # noqa: E402
-from armsim.track import draw_tracking, open_camera  # noqa: E402
-from armsim.tracking import ArmTracker, TrackingResult  # noqa: E402
-
-HAND_JOINTS = ("forearm_rot", "wrist_flex", "wrist_dev", "index", "middle", "ring", "pinky", "thumb", "thumb_opp")
+from armsim.track import draw_text_panel, draw_tracking, open_camera  # noqa: E402
+from armsim.tracking import SIDES, ArmTracker, TrackingResult  # noqa: E402
 
 # Calibration script: (message, seconds, what to record)
 CALIB_STEPS = [
-    ("GET READY: arm relaxed at your side, hand OPEN, fingers straight", 3.0, None),
-    ("HOLD STILL...  (measuring jitter + open hand)", 2.5, "still"),
-    ("GET READY: make a tight FIST (keep it in view)", 3.0, None),
-    ("HOLD THE FIST...", 2.0, "fist"),
+    ("GET READY: hands up in view, OPEN, fingers straight, look at the screen", 3.0, None),
+    ("HOLD STILL...  (measuring jitter, open hands, head)", 2.5, "still"),
+    ("GET READY: make tight FISTS (keep hands in view)", 3.0, None),
+    ("HOLD THE FISTS...", 2.0, "fist"),
 ]
 
 
@@ -55,7 +55,8 @@ class TrackingWorker(threading.Thread):
     def __init__(self, args, limits):
         super().__init__(daemon=True)
         self.args = args
-        self.retarget = Retargeter(limits)
+        sides = SIDES if args.arms == "both" else (args.arms,)
+        self.retarget = Retargeter(limits, sides=sides, head=not args.no_head, hands=not args.no_hand)
         self.filter = JointFilter(min_cutoff=args.smooth, beta=args.beta)
         self.lock = threading.Lock()
         self.frame: np.ndarray | None = None
@@ -77,18 +78,18 @@ class TrackingWorker(threading.Thread):
 
     def start_recording(self) -> None:
         with self.lock:
-            self.recording = {"targets": [], "hand": []}
+            self.recording = {"targets": [], "hand": [], "head": []}
 
     def stop_recording(self) -> dict[str, list]:
         with self.lock:
-            rec, self.recording = self.recording or {"targets": [], "hand": []}, None
+            rec, self.recording = self.recording or {"targets": [], "hand": [], "head": []}, None
         return rec
 
     # -- main loop -------------------------------------------------------------
     def run(self) -> None:
         try:
             cap = open_camera(self.args.camera, self.args.width, self.args.height)
-            with ArmTracker(pose_model="lite" if self.args.lite else "full") as tracker:
+            with ArmTracker(backend=self.args.backend, pose_model="lite" if self.args.lite else "full") as tracker:
                 t_prev = time.perf_counter()
                 while self.running:
                     ok, frame = cap.read()
@@ -97,15 +98,15 @@ class TrackingWorker(threading.Thread):
                     res = tracker.process(frame)
                     with self.lock:
                         raw = self.retarget(res)
-                        if self.args.no_hand:
-                            raw = {k: v for k, v in raw.items() if k not in HAND_JOINTS}
                         now = time.perf_counter()
                         smooth = self.filter(raw, now) if raw else {}
                         if self.recording is not None:
                             if raw:
                                 self.recording["targets"].append(dict(raw))
-                            if res.has_hand:
+                            if self.retarget.raw_hand:
                                 self.recording["hand"].append(dict(self.retarget.raw_hand))
+                            if self.retarget.raw_head:
+                                self.recording["head"].append(dict(self.retarget.raw_head))
                     draw_tracking(frame, res)
                     with self.lock:
                         self.frame, self.result = frame, res
@@ -166,37 +167,38 @@ class Calibrator:
     def _finish(self) -> None:
         still, fist = self.data.get("still", {}), self.data.get("fist", {})
         if len(still.get("targets", [])) < 10:
-            self.message = "Calibration failed: arm not visible. Press c to retry."
+            self.message = "Calibration failed: you were not visible. Press c to retry."
             return
-        cal = Calibration.from_samples(still["targets"], still.get("hand", []), fist.get("hand", []))
+        cal = Calibration.from_samples(still["targets"], still.get("hand", []), fist.get("hand", []),
+                                       still.get("head", []))
         cal.save()
         self.worker.apply_calibration(cal)
-        hand_note = "" if cal.finger_open else " (hand not seen - fingers not calibrated)"
+        hands = sorted({n[:2] for n in cal.finger_open})
+        hand_note = {0: " (no hands seen - fingers not calibrated)", 1: " (only one hand calibrated)"}.get(len(hands), "")
         self.message = "Calibrated and saved" + hand_note
         print("\nCalibration saved to calibration.json\n" + cal.summary())
 
 
 def draw_hud(view: np.ndarray, res: TrackingResult | None, targets: dict[str, float], fps: float,
              paused: bool, calibrated: bool, note: str) -> None:
-    k = view.shape[0] / 480
-    arm_ok = bool(res and res.has_arm)
-    hand_ok = bool(res and res.has_hand)
-    lines = [f"tracking {fps:4.1f} FPS" + ("   [PAUSED - press p]" if paused else "")]
-    lines.append("ARM  following" if arm_ok else "ARM  lost - robot holding pose")
-    lines.append("HAND following" if hand_ok else "HAND lost - holding")
-    lines.append("calibrated" if calibrated else "not calibrated - press c")
-    for name in ("shoulder_flex", "shoulder_abd", "shoulder_rot", "elbow", "forearm_rot", "wrist_flex", "index", "thumb"):
-        if name in targets:
-            lines.append(f"  {name:13s} {math.degrees(targets[name]):6.0f} deg")
-    overlay = view.copy()
-    cv2.rectangle(overlay, (8, 8), (int(330 * k), int((22 + 22 * len(lines)) * k)), (0, 0, 0), -1)
-    cv2.addWeighted(overlay, 0.5, view, 0.5, 0, view)
-    good, bad, white = (120, 255, 120), (80, 160, 255), (255, 255, 255)
-    status = {1: arm_ok, 2: hand_ok, 3: calibrated}
-    for i, text in enumerate(lines):
-        color = (good if status[i] else bad) if i in status else white
-        cv2.putText(view, text, (int(18 * k), int((32 + 22 * i) * k)), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.5 * k, color, max(1, round(k)), cv2.LINE_AA)
+    white, good, bad = (255, 255, 255), (120, 255, 120), (80, 160, 255)
+    lines = [(f"tracking {fps:4.1f} FPS" + ("   [PAUSED - press p]" if paused else ""), white)]
+    for side in SIDES:
+        p = side[0] + "_"
+        arm_ok = bool(res and res.arm_visible(side))
+        hand_ok = bool(res and res.hand(side) is not None)
+        state = ("following" if arm_ok else "lost - holding") + (" + hand" if hand_ok else "")
+        lines.append((f"{side.upper():5s} {state}", good if arm_ok else bad))
+        if p + "elbow" in targets:
+            lines.append((f"   elbow {math.degrees(targets[p + 'elbow']):4.0f}  index {math.degrees(targets.get(p + 'index', 0)):4.0f}"
+                          f"  thumb {math.degrees(targets.get(p + 'thumb', 0)):4.0f} deg", white))
+    head_ok = bool(res and res.head_visible)
+    lines.append(("HEAD  following" if head_ok else "HEAD  lost - holding", good if head_ok else bad))
+    if "neck_yaw" in targets:
+        lines.append((f"   yaw {math.degrees(targets['neck_yaw']):4.0f}  pitch {math.degrees(targets['neck_pitch']):4.0f}"
+                      f"  roll {math.degrees(targets['neck_roll']):4.0f} deg", white))
+    lines.append(("calibrated" if calibrated else "not calibrated - press c", good if calibrated else bad))
+    draw_text_panel(view, lines, width=360)
     if note:
         draw_banner(view, note)
 
@@ -204,7 +206,7 @@ def draw_hud(view: np.ndarray, res: TrackingResult | None, targets: dict[str, fl
 def draw_banner(view: np.ndarray, text: str) -> None:
     """Big centred message (calibration prompts)."""
     h, w = view.shape[:2]
-    scale = 0.9 * h / 720
+    scale = 0.8 * h / 720
     thick = max(2, round(2 * h / 720))
     (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
     x, y = max(10, (w - tw) // 2), h - int(0.12 * h)
@@ -217,8 +219,11 @@ def main() -> None:
     ap.add_argument("--camera", type=int, default=0)
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
-    ap.add_argument("--lite", action="store_true", help="faster, less accurate pose model")
-    ap.add_argument("--no-hand", action="store_true", help="follow the arm only")
+    ap.add_argument("--backend", choices=("holistic", "split"), default="holistic")
+    ap.add_argument("--lite", action="store_true", help="split backend only: faster, less accurate pose model")
+    ap.add_argument("--arms", choices=("both", "right", "left"), default="both")
+    ap.add_argument("--no-hand", action="store_true", help="follow the arms only")
+    ap.add_argument("--no-head", action="store_true", help="keep the head still")
     ap.add_argument("--smooth", type=float, default=0.5,
                     help="filter cutoff (Hz) while still, before calibration: lower = steadier when still")
     ap.add_argument("--beta", type=float, default=3.0,
@@ -245,13 +250,14 @@ def main() -> None:
     note_until, note = 0.0, ""
     start = time.perf_counter()
 
-    with mujoco.viewer.launch_passive(arm.model, arm.data) as viewer:
-        # Over-the-shoulder view from behind: the robot's right arm is on the right of the screen,
-        # just like your right arm in the mirrored webcam view.
-        viewer.cam.lookat[:] = [0.15, -0.2, 1.15]
-        viewer.cam.distance = 1.6
-        viewer.cam.azimuth = 25
-        viewer.cam.elevation = -15
+    # Clean view: side panels hidden (Tab = toggle left panel, Shift+Tab = toggle right panel).
+    with mujoco.viewer.launch_passive(arm.model, arm.data, show_left_ui=False, show_right_ui=False) as viewer:
+        # View from behind and above: the robot's right arm is on the right of the screen,
+        # like your right arm in the mirrored webcam view, and both arms + the head are visible.
+        viewer.cam.lookat[:] = [0.15, 0.0, 1.2]
+        viewer.cam.distance = 2.0
+        viewer.cam.azimuth = 15
+        viewer.cam.elevation = -18
 
         sim_start = time.perf_counter()
         while viewer.is_running() and worker.is_alive():
