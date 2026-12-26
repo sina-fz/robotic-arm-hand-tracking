@@ -99,7 +99,7 @@ The robot now stands at a table it can actually interact with.
 | Only hand geoms collide, and only with objects (contact bitmasks) | Arms and torso can't snag on things; hands pass through the tabletop instead of getting stuck under it |
 | Elliptic friction cones, `impratio=10`, rubber pads μ=1.8 | Standard MuJoCo settings for grasps that don't slowly slip |
 | Tabletop at 1.04 m, objects 40 cm out | With forearms level the palm is ~6 cm above the objects, so you reach a little down, like at a real desk |
-| Apps start in a **ready pose** (forearms level) | Measured: starting with arms hanging puts the hands under the table, and the first tracked frame swung them up through it and threw objects to the floor |
+| Apps start in a **ready pose** (forearms level) | Measured: from the hanging (all-zero) pose the hands are under the table; a jump to a reaching pose swung them up through it, the thumbs/palm hit the resting objects ~0.05 s in, and 3 of 5 ended on the floor |
 
 `scripts/check_grasp.py` proves the grip with physics only (no "magic" attachment): it puts an object against each palm, closes the hand, lifts the arm 30° and twists the forearm. Result: blocks, ball and can all held by both hands (blocks move 0.5 cm in the grip, round things settle 2–3 cm and stay). Sanity check: with an open hand the block drops.
 
