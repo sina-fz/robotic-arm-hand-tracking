@@ -19,3 +19,6 @@ Thumbs.db
 
 # Per-person calibration (made with "c" in armsim.mirror)
 calibration.json
+
+# Local test pictures
+scratch/
