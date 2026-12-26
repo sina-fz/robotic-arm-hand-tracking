@@ -10,11 +10,17 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "bionic_body.xml"
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "bionic_body.xml"     # robot only (tests)
+SCENE_PATH = Path(__file__).resolve().parent.parent / "models" / "bionic_scene.xml"    # robot + table + objects (apps)
+
+# Start pose for the apps: forearms level, hands above the table. Starting with the
+# arms hanging (all zeros) puts the hands under the tabletop, and the first tracked
+# frame then swings them up through it and flings the objects off the table.
+READY_POSE = {"r_shoulder_flex": 0.25, "r_elbow": 1.45, "l_shoulder_flex": 0.25, "l_elbow": 1.45}
 
 
 class ArmSim:
-    def __init__(self, model_path: str | Path = MODEL_PATH):
+    def __init__(self, model_path: str | Path = MODEL_PATH, ready: bool = False):
         self.model = mujoco.MjModel.from_xml_path(str(model_path))
         self.data = mujoco.MjData(self.model)
         self.actuator_names = [
@@ -24,6 +30,9 @@ class ArmSim:
         self._act_index = {name: i for i, name in enumerate(self.actuator_names)}
         self.ctrl_low = self.model.actuator_ctrlrange[:, 0].copy()
         self.ctrl_high = self.model.actuator_ctrlrange[:, 1].copy()
+        self.ready = ready
+        if ready:
+            self.go_ready()
         mujoco.mj_forward(self.model, self.data)
 
     # ---- commanding -------------------------------------------------------
@@ -59,4 +68,24 @@ class ArmSim:
 
     def reset(self) -> None:
         mujoco.mj_resetData(self.model, self.data)
+        if self.ready:
+            self.go_ready()
         mujoco.mj_forward(self.model, self.data)
+
+    def go_ready(self) -> None:
+        """Jump straight to READY_POSE (joint angles and targets), no motion."""
+        for name, angle in READY_POSE.items():
+            self.set_target(name, angle)
+            i = self._act_index[name]
+            self.data.qpos[self.model.jnt_qposadr[self.model.actuator_trnid[i, 0]]] = self.data.ctrl[i]
+        mujoco.mj_forward(self.model, self.data)
+
+    def reset_objects(self) -> None:
+        """Put every free object (blocks, ball, ...) back where it started, at rest."""
+        m = self.model
+        for j in range(m.njnt):
+            if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
+                q, v = m.jnt_qposadr[j], m.jnt_dofadr[j]
+                self.data.qpos[q:q + 7] = m.qpos0[q:q + 7]
+                self.data.qvel[v:v + 6] = 0
+        mujoco.mj_forward(m, self.data)
