@@ -2,25 +2,33 @@
 <!-- Joint contract: see the docstring at the top of models/build_model.py -->
 <mujoco model="bionic_body">
   <compiler angle="radian" autolimits="true"/>
-  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+  <!-- elliptic friction cones + high impratio: MuJoCo's recommended settings for stable grasping -->
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81" cone="elliptic" impratio="10"/>
 
   <visual>
-    <headlight ambient="0.35 0.35 0.35" diffuse="0.6 0.6 0.6"/>
+    <headlight ambient="0.25 0.25 0.27" diffuse="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+    <quality shadowsize="4096" offsamples="8"/>
+    <map haze="0.25"/>
+    <rgba haze="0.12 0.14 0.18 1"/>
     <global offwidth="1280" offheight="720" azimuth="200" elevation="-15"/>
   </visual>
 
   <asset>
-    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.25 0.32 0.42" rgb2="0.05 0.06 0.08" width="512" height="512"/>
-    <texture name="grid" type="2d" builtin="checker" rgb1="0.18 0.2 0.23" rgb2="0.13 0.15 0.17" width="512" height="512"/>
-    <material name="floor" texture="grid" texrepeat="8 8" reflectance="0.1"/>
-    <material name="shell" rgba="0.85 0.87 0.9 1" specular="0.6" shininess="0.6"/>
-    <material name="joint" rgba="0.15 0.45 0.85 1" specular="0.5"/>
-    <material name="dark"  rgba="0.2 0.22 0.25 1"/>
-    <material name="visor" rgba="0.1 0.75 0.95 1" emission="0.4" specular="0.8"/>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.28 0.34 0.44" rgb2="0.04 0.05 0.07" width="512" height="512"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.17 0.19 0.22" rgb2="0.12 0.135 0.155" width="512" height="512" mark="edge" markrgb="0.25 0.28 0.32"/>
+    <material name="floor" texture="grid" texrepeat="10 10" reflectance="0.15"/>
+    <material name="shell"  rgba="0.93 0.94 0.96 1" specular="0.7" shininess="0.8" reflectance="0.05"/>
+    <material name="carbon" rgba="0.13 0.14 0.16 1" specular="0.5" shininess="0.6"/>
+    <material name="accent" rgba="0.1 0.6 1.0 1" emission="0.35" specular="0.8"/>
+    <material name="rubber" rgba="0.07 0.07 0.08 1" specular="0.05" shininess="0.1"/>
+    <material name="visor"  rgba="0.1 0.75 0.95 1" emission="0.6" specular="0.9"/>
+    <material name="wood"   rgba="0.55 0.39 0.26 1" specular="0.15" shininess="0.2"/>
+    <material name="metal"  rgba="0.35 0.37 0.4 1" specular="0.8" shininess="0.9"/>
+    <material name="bin"    rgba="0.25 0.27 0.3 1" specular="0.3"/>
   </asset>
 
   <default>
-    <!-- Robot parts do not collide with each other (keeps the sim simple and stable). -->
+    <!-- By default nothing collides; only hand parts and scene objects opt in (see CONTACTS above). -->
     <geom contype="0" conaffinity="0" density="500" material="shell"/>
     <!-- Stiff motors (fast response) with damping tuned for ~critical damping (no overshoot / shiver)
          on small target steps. Rule: if you scale kp by k, scale damping by sqrt(k).
@@ -41,34 +49,62 @@
     <default class="finger">
       <joint axis="1 0 0" range="0 1.57" damping="0.085" armature="0.001"/>
       <position kp="4" inheritrange="1"/>
-      <geom type="capsule" size="0.0085" material="shell"/>
+      <geom type="capsule" material="shell" contype="2" conaffinity="0" condim="4" friction="1.2 0.02 0.002"/>
     </default>
     <default class="spread">
       <joint range="-0.35 0.35" damping="0.13" armature="0.001"/>
       <position kp="4" inheritrange="1"/>
     </default>
+    <default class="knuckle">
+      <geom type="sphere" material="carbon"/>
+    </default>
+    <default class="pad">
+      <!-- rubber fingertip pads: the grippy part -->
+      <geom type="sphere" material="rubber" contype="2" conaffinity="0" condim="4" friction="1.8 0.03 0.003"/>
+    </default>
+    <default class="palm">
+      <geom material="shell" contype="2" conaffinity="0" condim="4" friction="1.2 0.02 0.002"/>
+    </default>
+    <default class="palm_pad">
+      <geom material="rubber" contype="2" conaffinity="0" condim="4" friction="1.8 0.03 0.003"/>
+    </default>
+    <default class="ring">
+      <geom type="cylinder" material="accent"/>
+    </default>
+    <default class="surface">
+      <geom contype="1" conaffinity="1" condim="3" friction="0.9 0.01 0.001"/>
+    </default>
+    <default class="object">
+      <geom contype="1" conaffinity="3" condim="4" friction="1.0 0.02 0.002" density="400"/>
+    </default>
   </default>
 
   <worldbody>
-    <light pos="1 -1 3" dir="-0.3 0.3 -1" diffuse="0.7 0.7 0.7"/>
-    <geom name="floor" type="plane" size="3 3 0.1" material="floor" contype="1" conaffinity="1"/>
+    <light name="key" pos="1.2 -1.0 3.2" dir="-0.35 0.3 -1" directional="true" castshadow="true" diffuse="0.75 0.74 0.72"/>
+    <light name="fill" pos="-1.5 1.5 2.5" dir="0.5 -0.5 -1" directional="true" castshadow="false" diffuse="0.25 0.27 0.32"/>
+    <geom name="floor" type="plane" size="4 4 0.1" material="floor" contype="1" conaffinity="1"/>
 
-    <!-- Static stand / torso -->
+    <!-- Stand / torso -->
     <body name="torso" pos="0 0 0">
-      <geom type="cylinder" fromto="0 0 0 0 0 1.05" size="0.05" material="dark"/>
-      <geom type="box" pos="0 0 1.25" size="0.1 0.17 0.22" material="dark"/>
+      <geom type="cylinder" fromto="0 0 0 0 0 0.02" size="0.22" material="carbon"/>
+      <geom type="cylinder" fromto="0 0 0.02 0 0 1.05" size="0.045" material="metal"/>
+      <geom type="ellipsoid" pos="0 0 1.24" size="0.115 0.2 0.25" material="shell"/>
+      <geom type="ellipsoid" pos="0.055 0 1.27" size="0.07 0.13 0.15" material="carbon"/>
+      <geom type="box" pos="0.118 0 1.3" size="0.004 0.05 0.012" material="accent"/>
+      <geom type="capsule" fromto="0 -0.17 1.42 0 0.17 1.42" size="0.035" material="carbon"/>
 
       <!-- Head on a 3-joint neck (yaw, pitch, roll) -->
       <body name="head" pos="0 0 1.50" gravcomp="1">
         <joint name="neck_yaw"   class="neck" axis="0 0 1" range="-1.4 1.4"/>
         <joint name="neck_pitch" class="neck" axis="0 1 0" range="-0.8 0.9"/>
         <joint name="neck_roll"  class="neck" axis="1 0 0" range="-0.6 0.6"/>
-        <geom type="capsule" fromto="0 0 -0.02 0 0 0.05" size="0.035" material="joint"/>
-        <geom type="sphere" pos="0 0 0.12" size="0.1" material="dark"/>
+        <geom type="capsule" fromto="0 0 -0.03 0 0 0.05" size="0.033" material="carbon"/>
+        <geom type="ellipsoid" pos="0 0 0.13" size="0.1 0.088 0.11" material="shell"/>
         <!-- visor + eyes show which way the head faces -->
-        <geom type="box" pos="0.085 0 0.135" size="0.02 0.065 0.022" material="visor"/>
-        <geom type="sphere" pos="0.1 0.032 0.135" size="0.012" rgba="1 1 1 1"/>
-        <geom type="sphere" pos="0.1 -0.032 0.135" size="0.012" rgba="1 1 1 1"/>
+        <geom type="ellipsoid" pos="0.07 0 0.14" size="0.04 0.072 0.03" material="carbon"/>
+        <geom type="box" pos="0.105 0 0.14" size="0.004 0.055 0.009" material="visor"/>
+        <geom type="cylinder" fromto="0 -0.088 0.13 0 -0.096 0.13" size="0.022" material="accent"/>
+        <geom type="cylinder" fromto="0 0.088 0.13 0 0.096 0.13" size="0.022" material="accent"/>
       </body>
 
       <!-- ================= RIGHT ARM ================= -->
@@ -78,83 +114,102 @@
         <joint name="r_shoulder_flex" class="arm" axis="0 -1 0" range="-1.0 3.0" damping="20"/>
         <joint name="r_shoulder_abd"  class="arm" axis="-1 0 0" range="-0.5 1.8" damping="20"/>
         <joint name="r_shoulder_rot"  class="arm" axis="0 0 1"  range="-1.57 1.57"/>
-        <geom type="sphere" size="0.05" material="joint"/>
-        <geom type="capsule" fromto="0 0 -0.03 0 0 -0.27" size="0.04"/>
+        <geom type="sphere" size="0.052" material="carbon"/>
+        <geom type="capsule" fromto="0 0 -0.035 0 0 -0.26" size="0.041"/>
+        <geom class="ring" fromto="0 0 -0.06 0 0 -0.07" size="0.043"/>
         <body name="r_forearm" pos="0 0 -0.3" gravcomp="1">
           <joint name="r_elbow" class="arm" axis="0 -1 0" range="0 2.5"/>
           <joint name="r_forearm_rot" class="wrist" axis="0 0 1" range="-1.57 1.57"/>
-          <geom type="sphere" size="0.042" material="joint"/>
-          <geom type="capsule" fromto="0 0 -0.03 0 0 -0.25" size="0.034"/>
+          <geom type="sphere" size="0.044" material="carbon"/>
+          <geom type="capsule" fromto="0 0 -0.035 0 0 -0.15" size="0.037"/>
+          <geom type="capsule" fromto="0 0 -0.15 0 0 -0.245" size="0.031"/>
+          <geom class="ring" fromto="0 0 -0.235 0 0 -0.247" size="0.033"/>
           <body name="r_hand" pos="0 0 -0.27" gravcomp="1">
             <joint name="r_wrist_flex" class="wrist" axis="1 0 0"  range="-1.2 1.2"/>
             <joint name="r_wrist_dev"  class="wrist" axis="0 -1 0" range="-0.5 0.4"/>
-            <geom type="sphere" size="0.028" material="joint"/>
+            <geom type="sphere" size="0.027" material="carbon"/>
             <!-- palm: wide along x (thumb side at +x), thin along y (palm faces the body) -->
-            <geom name="r_palm" type="box" pos="0 0 -0.05" size="0.042 0.014 0.045"/>
+            <geom name="r_palm" class="palm" type="box" pos="0 0 -0.05" size="0.042 0.014 0.045"/>
+            <geom class="palm_pad" type="box" pos="0 0.0125 -0.055" size="0.036 0.003 0.036"/>
+            <geom type="capsule" fromto="-0.041 -0.005 -0.091 0.041 -0.005 -0.091" size="0.009" material="carbon"/>
             <body name="r_index_1" pos="0.03 0 -0.095" gravcomp="1">
               <joint name="r_index_spread" class="spread" axis="0 -1 0"/>
               <joint name="r_index_1" class="finger" axis="1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.042"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.042"/>
               <body name="r_index_2" pos="0 0 -0.042" gravcomp="1">
                 <joint name="r_index_2" class="finger" axis="1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.026"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.026"/>
                 <body name="r_index_3" pos="0 0 -0.026" gravcomp="1">
                   <joint name="r_index_3" class="finger" axis="1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.014"/>
+                  <geom class="pad" size="0.0086" pos="0 0.001 -0.015"/>
                 </body>
               </body>
             </body>
             <body name="r_middle_1" pos="0.01 0 -0.097" gravcomp="1">
               <joint name="r_middle_1" class="finger" axis="1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.046"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.046"/>
               <body name="r_middle_2" pos="0 0 -0.046" gravcomp="1">
                 <joint name="r_middle_2" class="finger" axis="1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.029"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.029"/>
                 <body name="r_middle_3" pos="0 0 -0.029" gravcomp="1">
                   <joint name="r_middle_3" class="finger" axis="1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.021"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.015"/>
+                  <geom class="pad" size="0.0086" pos="0 0.001 -0.016"/>
                 </body>
               </body>
             </body>
             <body name="r_ring_1" pos="-0.01 0 -0.095" gravcomp="1">
               <joint name="r_ring_spread" class="spread" axis="0 -1 0"/>
               <joint name="r_ring_1" class="finger" axis="1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.043"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.043"/>
               <body name="r_ring_2" pos="0 0 -0.043" gravcomp="1">
                 <joint name="r_ring_2" class="finger" axis="1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.027"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.027"/>
                 <body name="r_ring_3" pos="0 0 -0.027" gravcomp="1">
                   <joint name="r_ring_3" class="finger" axis="1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.014"/>
+                  <geom class="pad" size="0.0086" pos="0 0.001 -0.015"/>
                 </body>
               </body>
             </body>
             <body name="r_pinky_1" pos="-0.03 0 -0.09" gravcomp="1">
               <joint name="r_pinky_spread" class="spread" axis="0 -1 0"/>
               <joint name="r_pinky_1" class="finger" axis="1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.033"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.033"/>
               <body name="r_pinky_2" pos="0 0 -0.033" gravcomp="1">
                 <joint name="r_pinky_2" class="finger" axis="1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.02"/>
                 <body name="r_pinky_3" pos="0 0 -0.02" gravcomp="1">
                   <joint name="r_pinky_3" class="finger" axis="1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.018"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.012"/>
+                  <geom class="pad" size="0.0086" pos="0 0.001 -0.013"/>
                 </body>
               </body>
             </body>
             <!-- Thumb: base on the +x side of the palm, angled 45 deg forward-down. -->
             <body name="r_thumb_base" pos="0.04 0.008 -0.02" euler="0 -0.785 0" gravcomp="1">
               <joint name="r_thumb_opp" class="finger" axis="1 0 0" range="0 1.2" damping="0.17"/>
-              <geom type="sphere" size="0.012" material="joint"/>
+              <geom type="sphere" size="0.013" material="carbon"/>
               <body name="r_thumb_1" pos="0 0 -0.01" gravcomp="1">
                 <joint name="r_thumb_1" class="finger" axis="0 1 0" range="0 1.0"/>
-                <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.04"/>
+                <geom class="finger" size="0.0105" fromto="0 0 0 0 0 -0.04"/>
                 <body name="r_thumb_2" pos="0 0 -0.04" gravcomp="1">
                   <joint name="r_thumb_2" class="finger" axis="0 1 0" range="0 1.0"/>
-                  <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.03"/>
+                  <geom class="knuckle" size="0.0112"/>
+                  <geom class="finger" size="0.0098" fromto="0 0 0 0 0 -0.03"/>
                   <body name="r_thumb_3" pos="0 0 -0.03" gravcomp="1">
                     <joint name="r_thumb_3" class="finger" axis="0 1 0" range="0 1.0"/>
-                    <geom class="finger" fromto="0 0 0 0 0 -0.024"/>
+                    <geom class="finger" size="0.009" fromto="0 0 0 0 0 -0.018"/>
+                    <geom class="pad" size="0.0096" pos="0 0 -0.019"/>
                   </body>
                 </body>
               </body>
@@ -170,83 +225,102 @@
         <joint name="l_shoulder_flex" class="arm" axis="0 -1 0" range="-1.0 3.0" damping="20"/>
         <joint name="l_shoulder_abd"  class="arm" axis="1 0 0" range="-0.5 1.8" damping="20"/>
         <joint name="l_shoulder_rot"  class="arm" axis="0 0 -1"  range="-1.57 1.57"/>
-        <geom type="sphere" size="0.05" material="joint"/>
-        <geom type="capsule" fromto="0 0 -0.03 0 0 -0.27" size="0.04"/>
+        <geom type="sphere" size="0.052" material="carbon"/>
+        <geom type="capsule" fromto="0 0 -0.035 0 0 -0.26" size="0.041"/>
+        <geom class="ring" fromto="0 0 -0.06 0 0 -0.07" size="0.043"/>
         <body name="l_forearm" pos="0 0 -0.3" gravcomp="1">
           <joint name="l_elbow" class="arm" axis="0 -1 0" range="0 2.5"/>
           <joint name="l_forearm_rot" class="wrist" axis="0 0 -1" range="-1.57 1.57"/>
-          <geom type="sphere" size="0.042" material="joint"/>
-          <geom type="capsule" fromto="0 0 -0.03 0 0 -0.25" size="0.034"/>
+          <geom type="sphere" size="0.044" material="carbon"/>
+          <geom type="capsule" fromto="0 0 -0.035 0 0 -0.15" size="0.037"/>
+          <geom type="capsule" fromto="0 0 -0.15 0 0 -0.245" size="0.031"/>
+          <geom class="ring" fromto="0 0 -0.235 0 0 -0.247" size="0.033"/>
           <body name="l_hand" pos="0 0 -0.27" gravcomp="1">
             <joint name="l_wrist_flex" class="wrist" axis="-1 0 0"  range="-1.2 1.2"/>
             <joint name="l_wrist_dev"  class="wrist" axis="0 -1 0" range="-0.5 0.4"/>
-            <geom type="sphere" size="0.028" material="joint"/>
+            <geom type="sphere" size="0.027" material="carbon"/>
             <!-- palm: wide along x (thumb side at +x), thin along y (palm faces the body) -->
-            <geom name="l_palm" type="box" pos="0 0 -0.05" size="0.042 0.014 0.045"/>
+            <geom name="l_palm" class="palm" type="box" pos="0 0 -0.05" size="0.042 0.014 0.045"/>
+            <geom class="palm_pad" type="box" pos="0 -0.0125 -0.055" size="0.036 0.003 0.036"/>
+            <geom type="capsule" fromto="-0.041 0.005 -0.091 0.041 0.005 -0.091" size="0.009" material="carbon"/>
             <body name="l_index_1" pos="0.03 0 -0.095" gravcomp="1">
               <joint name="l_index_spread" class="spread" axis="0 -1 0"/>
               <joint name="l_index_1" class="finger" axis="-1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.042"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.042"/>
               <body name="l_index_2" pos="0 0 -0.042" gravcomp="1">
                 <joint name="l_index_2" class="finger" axis="-1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.026"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.026"/>
                 <body name="l_index_3" pos="0 0 -0.026" gravcomp="1">
                   <joint name="l_index_3" class="finger" axis="-1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.014"/>
+                  <geom class="pad" size="0.0086" pos="0 -0.001 -0.015"/>
                 </body>
               </body>
             </body>
             <body name="l_middle_1" pos="0.01 0 -0.097" gravcomp="1">
               <joint name="l_middle_1" class="finger" axis="-1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.046"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.046"/>
               <body name="l_middle_2" pos="0 0 -0.046" gravcomp="1">
                 <joint name="l_middle_2" class="finger" axis="-1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.029"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.029"/>
                 <body name="l_middle_3" pos="0 0 -0.029" gravcomp="1">
                   <joint name="l_middle_3" class="finger" axis="-1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.021"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.015"/>
+                  <geom class="pad" size="0.0086" pos="0 -0.001 -0.016"/>
                 </body>
               </body>
             </body>
             <body name="l_ring_1" pos="-0.01 0 -0.095" gravcomp="1">
               <joint name="l_ring_spread" class="spread" axis="0 -1 0"/>
               <joint name="l_ring_1" class="finger" axis="-1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.043"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.043"/>
               <body name="l_ring_2" pos="0 0 -0.043" gravcomp="1">
                 <joint name="l_ring_2" class="finger" axis="-1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.027"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.027"/>
                 <body name="l_ring_3" pos="0 0 -0.027" gravcomp="1">
                   <joint name="l_ring_3" class="finger" axis="-1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.014"/>
+                  <geom class="pad" size="0.0086" pos="0 -0.001 -0.015"/>
                 </body>
               </body>
             </body>
             <body name="l_pinky_1" pos="-0.03 0 -0.09" gravcomp="1">
               <joint name="l_pinky_spread" class="spread" axis="0 -1 0"/>
               <joint name="l_pinky_1" class="finger" axis="-1 0 0"/>
-              <geom class="finger" fromto="0 0 0 0 0 -0.033"/>
+              <geom class="knuckle" size="0.0107"/>
+              <geom class="finger" size="0.0092" fromto="0 0 0 0 0 -0.033"/>
               <body name="l_pinky_2" pos="0 0 -0.033" gravcomp="1">
                 <joint name="l_pinky_2" class="finger" axis="-1 0 0"/>
-                <geom class="finger" fromto="0 0 0 0 0 -0.02"/>
+                <geom class="knuckle" size="0.0098"/>
+                <geom class="finger" size="0.0086" fromto="0 0 0 0 0 -0.02"/>
                 <body name="l_pinky_3" pos="0 0 -0.02" gravcomp="1">
                   <joint name="l_pinky_3" class="finger" axis="-1 0 0"/>
-                  <geom class="finger" fromto="0 0 0 0 0 -0.018"/>
+                  <geom class="finger" size="0.008" fromto="0 0 0 0 0 -0.012"/>
+                  <geom class="pad" size="0.0086" pos="0 -0.001 -0.013"/>
                 </body>
               </body>
             </body>
             <!-- Thumb: base on the +x side of the palm, angled 45 deg forward-down. -->
             <body name="l_thumb_base" pos="0.04 -0.008 -0.02" euler="0 -0.785 0" gravcomp="1">
               <joint name="l_thumb_opp" class="finger" axis="-1 0 0" range="0 1.2" damping="0.17"/>
-              <geom type="sphere" size="0.012" material="joint"/>
+              <geom type="sphere" size="0.013" material="carbon"/>
               <body name="l_thumb_1" pos="0 0 -0.01" gravcomp="1">
                 <joint name="l_thumb_1" class="finger" axis="0 1 0" range="0 1.0"/>
-                <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.04"/>
+                <geom class="finger" size="0.0105" fromto="0 0 0 0 0 -0.04"/>
                 <body name="l_thumb_2" pos="0 0 -0.04" gravcomp="1">
                   <joint name="l_thumb_2" class="finger" axis="0 1 0" range="0 1.0"/>
-                  <geom class="finger" size="0.0095" fromto="0 0 0 0 0 -0.03"/>
+                  <geom class="knuckle" size="0.0112"/>
+                  <geom class="finger" size="0.0098" fromto="0 0 0 0 0 -0.03"/>
                   <body name="l_thumb_3" pos="0 0 -0.03" gravcomp="1">
                     <joint name="l_thumb_3" class="finger" axis="0 1 0" range="0 1.0"/>
-                    <geom class="finger" fromto="0 0 0 0 0 -0.024"/>
+                    <geom class="finger" size="0.009" fromto="0 0 0 0 0 -0.018"/>
+                    <geom class="pad" size="0.0096" pos="0 0 -0.019"/>
                   </body>
                 </body>
               </body>
@@ -255,6 +329,7 @@
         </body>
       </body>
     </body>
+
   </worldbody>
 
   <!-- Finger coupling: middle and tip joints follow the base joint (tendon-driven fingers). -->
