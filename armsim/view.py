@@ -1,4 +1,4 @@
-"""Phase 1: open the 3D viewer and drive the arm.
+"""Open the 3D viewer (robot at its table) and drive the arms.
 
     python -m armsim.view          # sliders: open the "Control" panel on the right
     python -m armsim.view --demo   # scripted wave + hand open/close animation
@@ -13,7 +13,7 @@ import time
 
 import mujoco.viewer
 
-from armsim.sim import ArmSim
+from armsim.sim import SCENE_PATH, ArmSim
 
 FINGERS = ("index", "middle", "ring", "pinky", "thumb")
 
@@ -59,7 +59,7 @@ def main() -> None:
     parser.add_argument("--demo", action="store_true", help="play a scripted animation instead of sliders")
     args = parser.parse_args()
 
-    arm = ArmSim()
+    arm = ArmSim(SCENE_PATH, ready=True)
     if args.demo:
         run_demo(arm)
     else:
