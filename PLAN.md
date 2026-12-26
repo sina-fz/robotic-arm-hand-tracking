@@ -77,7 +77,7 @@ The XML is **generated**: the left arm is an exact mirror of the right (position
 Measured first, then built:
 | Measurement | Result | Decision |
 |---|---|---|
-| Pose + Hand models vs **Holistic** (live frames) | 68 ms vs **46 ms** per frame; Holistic also gives both hands and the face | Holistic is the default **pending `scripts/compare_trackers.py`** (detection, jitter and agreement on the same frames); `--backend split` keeps the old pipeline |
+| Pose + Hand models vs **Holistic** (`scripts/compare_trackers.py`, same 10 s of frames) | 44.7 vs **35.5 ms** per frame, both 100% detection; jitter: split steadier on shoulders/elbows (3.0° vs 4.3°), Holistic steadier on wrists (3.4° vs 5.3°) and head; the two agree within 1–4° | **Holistic is the default**; `--backend split` keeps the old pipeline |
 | Holistic input size (640 / 960 / 1280 px) | ~46 ms each | Feed the full 1280×720 for sharper hands |
 | Holistic hand labels | "right" matched your right wrist 37/37, "left" matched your left 35/35 | No hand-matching code needed |
 | Camera frame queue (drain test) | at most 1 frame | No grabber thread (it would not help) |
@@ -87,6 +87,28 @@ Measured first, then built:
 3. **Retargeting v2:** the left arm reuses the right-arm solver by reflecting its landmarks across the body midline. Finger spread comes from the first finger segment seen in the palm frame, and fades out as the finger curls. Head angles come from nose and ears relative to the torso. **Seated fix:** when the hips aren't visible, "up" blends toward the camera's up direction. Round trip: **0.000° error** on every joint of both arms, fingers, spread and head.
 4. **Calibration v2:** finger range per hand, head neutral pose, and noise per joint.
 5. `scripts/compare_trackers.py` runs both backends on the same recorded frames and reports speed, detection rate and jitter.
+
+### Phase 7: Show the dexterity 🚧
+The robot now stands at a table it can actually interact with.
+
+**7a, looks:** materials (white shell, carbon joints, glowing blue accents, rubber fingertip pads), shadows, a visor head, tapered fingers and forearms.
+
+**7b, touching things:** `models/bionic_scene.xml` = robot + table + 3 blocks, a ball, a can and a bin (`bionic_body.xml` stays robot-only for the tests).
+| Design choice | Why |
+|---|---|
+| Only hand geoms collide, and only with objects (contact bitmasks) | Arms and torso can't snag on things; hands pass through the tabletop instead of getting stuck under it |
+| Elliptic friction cones, `impratio=10`, rubber pads μ=1.8 | Standard MuJoCo settings for grasps that don't slowly slip |
+| Tabletop at 1.04 m, objects 40 cm out | With forearms level the palm is ~6 cm above the objects, so you reach a little down, like at a real desk |
+| Apps start in a **ready pose** (forearms level) | Measured: starting with arms hanging puts the hands under the table, and the first tracked frame swung them up through it and threw objects to the floor |
+
+`scripts/check_grasp.py` proves the grip with physics only (no "magic" attachment): it puts an object against each palm, closes the hand, lifts the arm 30° and twists the forearm. Result: blocks, ball and can all held by both hands (blocks move 0.5 cm in the grip, round things settle 2–3 cm and stay). Sanity check: with an open hand the block drops.
+
+In `armsim.mirror`: **r** puts the objects back, **v** switches between the table camera and the whole-body camera.
+
+**Next:**
+- 7c: grasp assist (optional weld when the hand closes on an object) with an on-screen ASSIST ON/OFF label, for when tracking noise makes a pure-friction grip hard
+- 7d: challenges: pick-and-place into the bin with a timer, stacking, passing an object between hands, pressing buttons 1→2→3, finger counting
+- later: fingertip-position retargeting (as in DexPilot / AnyTeleop) for better pinches
 
 ### Phase 5: Extras (club stretch goals)
 - Record and replay motions to a JSON file (demo without a camera)
@@ -100,6 +122,7 @@ Measured first, then built:
 ```
 models/build_model.py     generates the robot (two mirrored arms + head)
 models/bionic_body.xml    the generated robot (MJCF), don't edit by hand
+models/bionic_scene.xml   robot + table + objects (used by the apps)
 armsim/sim.py             ArmSim wrapper (set_target / step / read angles)
 armsim/view.py            viewer with sliders + demo animation
 armsim/tracking.py        ArmTracker (Holistic, or pose + hand landmarkers)
@@ -111,6 +134,7 @@ armsim/mirror.py          live mirroring app
 scripts/compare_trackers.py  holistic vs split on the same frames
 scripts/check_retarget.py retargeting round-trip test
 scripts/check_model.py    headless model checks
+scripts/check_grasp.py    can each hand pick up a block / ball / can?
 scripts/download_models.py  fetch MediaPipe .task files
 assets/                   downloaded .task files (git-ignored)
 ```

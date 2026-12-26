@@ -1,6 +1,6 @@
 # Robotic Arm – Hand Tracking
 
-A simulated bionic robot (MuJoCo) that mirrors your **arms, hands (including finger spread) and head** live from a webcam (MediaPipe Holistic). Built for the Bionic Arm club.
+A simulated bionic robot (MuJoCo) that mirrors your **arms, hands (including finger spread) and head** live from a webcam (MediaPipe Holistic). It stands at a table with blocks, a ball and a can that its hands can really pick up. Built for the Bionic Arm club.
 
 See **[PLAN.md](PLAN.md)** for the full roadmap.
 
@@ -22,7 +22,8 @@ python -m venv .venv
 .venv\Scripts\python -m armsim.view --demo
 
 # >>> LIVE MIRRORING: the robot copies both arms, hands and your head <<<
-#     c = calibrate (hold still with open hands, then fists)   p = pause   q = quit
+#     c = calibrate (hold still with open hands, then fists)   r = reset objects   v = camera
+#     p = pause   q = quit
 .venv\Scripts\python -m armsim.mirror
 .venv\Scripts\python -m armsim.mirror --arms right    # right arm only
 .venv\Scripts\python -m armsim.mirror --backend split # original pose + hand models
@@ -41,6 +42,8 @@ python -m venv .venv
 .venv\Scripts\python scripts\check_model.py
 # Retargeting round-trip test (robot poses -> fake landmarks -> angles back)
 .venv\Scripts\python scripts\check_retarget.py
+# Grasp test: can each hand pick up a block, ball and can with friction alone?
+.venv\Scripts\python scripts\check_grasp.py
 ```
 
 Viewer panels are hidden for a clean view: **Tab** shows or hides the left panel, and **Shift+Tab** shows or hides the right one (Joint and Control sliders).
@@ -52,4 +55,5 @@ Viewer controls: drag with the left mouse button to rotate, right button to pan,
 - [x] Phase 3: landmarks → joint angles
 - [x] Phase 4: live mirroring
 - [x] Phase 6: both arms, head, finger spread, Holistic tracking, seated mode
+- [ ] Phase 7: dexterity: nicer robot + table with objects it can grab ✅, grasp assist, challenges
 - [ ] Phase 5: record/replay, hardware bridge
