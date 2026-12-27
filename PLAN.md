@@ -119,10 +119,46 @@ Design rules, taken from how current humanoids are designed:
 
 In `armsim.mirror`: **r** puts the objects back, **v** switches camera (table, body, front).
 
+**7c, grasp help** (`armsim/assist.py`): close your hand near an object and a soft weld ties it to the palm until you open your hand. **g** switches it, and the window always shows ON or OFF.
+
+Why it is needed: `check_grasp.py` proves the hand can hold things with friction, but only when the object is already against the palm. Steering it there through a webcam, from above, at a table, picked up 0 of 5 objects in `scripts/check_pick.py` (a closing fist swings ~6 cm below the palm, so it hits the table before it gets around a 4 cm block). With the help on it is 15 of 15, and closing the hand 14 cm beside an object grabs nothing. The ball now has rolling resistance too; before, one light touch sent it off the table at constant speed.
+
 **Next:**
-- 7c: grasp assist (optional weld when the hand closes on an object) with an on-screen ASSIST ON/OFF label, for when tracking noise makes a pure-friction grip hard
 - 7d: challenges: pick-and-place into the bin with a timer, stacking, passing an object between hands, pressing buttons 1→2→3, finger counting
 - later: fingertip-position retargeting (as in DexPilot / AnyTeleop) for better pinches
+
+### Phase 8: Spatial copying ✅ (tested offline; live test pending)
+Copying joint angles looks right for gestures, but the hand ends up in the wrong place: angle errors add up along the arm, and the robot isn't shaped like you. A finger on your lips became a finger in the air. `armsim/space.py` puts the hand **position** first and solves the arm to reach it.
+
+**What one webcam can measure** (tracker run on public HaGRID photos, people at webcams):
+| | |
+|---|---|
+| Sideways, up/down | Good. Straight from the picture; the face (about 14 cm wide on everybody) gives the scale and the distance to the camera |
+| Depth from the body model | Useless for this: it says "wrist 26 cm in front of the shoulders" for a fist, an open palm and a finger ON the lips alike |
+| Depth from the size of the hand | Real, but only good to ~12% of the distance (8 cm at a desk). Just as bad within one person as between people, so calibrating hand size wouldn't help |
+| Body lean | About half real. Beyond 15° only half of it counts, or raised hands end up behind the shoulders |
+
+So depth only makes coarse decisions, and contact comes from the picture.
+
+| Step | How |
+|---|---|
+| Your space → robot space | 1:1 at face height. Below, stretched just enough that the robot's table is at the lowest place your camera can see (up to 2.6×, then the window says "sit back") |
+| Touching | If the hand covers or borders the head and isn't clearly in front of it, it slides to the same spot on the robot's head until the first finger or the palm touches. Blended, no mode switch |
+| Behind the head? | Only a fingertip near the outline may count as behind (thumb, with your palm on your ear). Without this rule, noisy depth put the finger behind the robot's head in 25% of the finger-on-lips photos |
+| Arm | Two-bone solve; your elbow is only a hint, then swung to keep the wrist inside its limits |
+| Fingers | Typical open and closed ranges are built in, so it closes fully without calibration. Thumb and index tips together → the robot's tips meet |
+| Hand lost, wrist still tracked | The last hand moves along with the wrist for up to 1 s. Before, one lost frame made the robot's hand jump 7 cm |
+
+**Results**
+| | Old (`--copy angles`) | New |
+|---|---|---|
+| 119 photos with a finger on the lips: robot's fingertip to its own mouth | 30.7 cm | 3.1 cm (9 in 10 within 6.5 cm) |
+| Simulated person: gap between hand and head, 7 kinds of touch | 8–19 cm | 0.8–1.5 cm |
+| Things on the table reachable without leaving the picture, 75 cm from a laptop | 0 of 6 (stops 21–28 cm short) | 6 of 6 |
+| Hand held still at the table: wobble | 0.52 cm | 0.56 cm |
+| Quick move: how far the robot is behind (without the camera's own delay) | 105 ms | 117 ms sideways, 63 ms up/down |
+
+**Limits:** a hand hidden behind the head can't be tracked. A hand just in front of the face can count as touching. Beside and on top of the head, only depth says where front-to-back, so the spot can be ~5 cm off. At 60 cm from a laptop the outer objects don't fit in the picture. None of this has been measured on a live webcam yet: `scripts/diagnose.py` does that ("touch your nose", "touch your head", "reach").
 
 ### Phase 5: Extras (club stretch goals)
 - Record and replay motions to a JSON file (demo without a camera)
@@ -146,13 +182,18 @@ armsim/view.py            viewer with sliders + demo animation
 armsim/tracking.py        ArmTracker (Holistic, or pose + hand landmarkers)
 armsim/track.py           webcam window with skeleton + HUD
 armsim/retarget.py        Retargeter (landmarks -> 35 joint angles)
+armsim/space.py           SpatialRetargeter: hands go where yours are (default in the live app)
+armsim/assist.py          grasp help: a closed hand holds on to things
 armsim/calibration.py     per-person noise, finger range, head neutral
 armsim/filters.py         One-Euro filter (+ optional speed limit)
 armsim/mirror.py          live mirroring app
 scripts/compare_trackers.py  holistic vs split on the same frames
 scripts/check_retarget.py retargeting round-trip test
 scripts/check_model.py    headless model checks
-scripts/check_grasp.py    can each hand pick up a block / ball / can?
+scripts/check_grasp.py    can each hand hold a block / ball / can with friction only?
+scripts/check_space.py    does the robot's hand end up where the person's is?
+scripts/check_pick.py     whole chain: can a person at a laptop pick things up?
+scripts/diagnose.py       guided live check with numbers
 scripts/download_models.py  fetch MediaPipe .task files
 assets/                   downloaded .task files (git-ignored)
 ```
@@ -160,7 +201,7 @@ assets/                   downloaded .task files (git-ignored)
 ## Risks and mitigations
 | Risk | Mitigation |
 |---|---|
-| Single camera gives poor depth | Use MediaPipe world landmarks, add calibration, and accept that some angles (shoulder rotation) are approximate |
+| Single camera gives poor depth | Use depth only for coarse decisions; get touching and reaching from the picture (Phase 8) |
 | Jitter | One-Euro filter and a rate limit |
 | Left/right confusion from the mirrored image | Explicit handedness check and an on-screen label |
 | Slow FPS on laptops | Run hand tracking at lower resolution, and use the `lite` pose model if needed |
