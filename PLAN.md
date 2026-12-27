@@ -121,7 +121,7 @@ In `armsim.mirror`: **r** puts the objects back, **v** switches camera (table, b
 
 **7c, grasp help** (`armsim/assist.py`): close your hand near an object and a soft weld ties it to the palm until you open your hand. **g** switches it, and the window always shows ON or OFF.
 
-Why it is needed: `check_grasp.py` proves the hand can hold things with friction, but only when the object is already against the palm. Steering it there through a webcam, from above, at a table, picked up 0 of 5 objects in `scripts/check_pick.py` (a closing fist swings ~6 cm below the palm, so it hits the table before it gets around a 4 cm block). With the help on it is 15 of 15, and closing the hand 14 cm beside an object grabs nothing. The ball now has rolling resistance too; before, one light touch sent it off the table at constant speed.
+Why it is needed: `check_grasp.py` proves the hand can hold things with friction, but only when the object is already against the palm. Steering it there through a webcam, from above, at a table, picked up 0 of 5 objects in `scripts/check_pick.py` (a closing fist swings ~6 cm below the palm, so it hits the table before it gets around a 4 cm block). With the help on it is 15 of 15 (simulated person with clean finger tracking; a real palm-down hand is harder to track), and closing the hand 14 cm beside an object grabs nothing. The ball now has rolling resistance too; before, one light touch sent it off the table at constant speed.
 
 **Next:**
 - 7d: challenges: pick-and-place into the bin with a timer, stacking, passing an object between hands, pressing buttons 1→2→3, finger counting
@@ -147,16 +147,20 @@ So depth only makes coarse decisions, and contact comes from the picture.
 | Behind the head? | Only a fingertip near the outline may count as behind (thumb, with your palm on your ear). Without this rule, noisy depth put the finger behind the robot's head in 25% of the finger-on-lips photos |
 | Arm | Two-bone solve; your elbow is only a hint, then swung to keep the wrist inside its limits |
 | Fingers | Typical open and closed ranges are built in, so it closes fully without calibration. Thumb and index tips together → the robot's tips meet |
-| Hand lost, wrist still tracked | The last hand moves along with the wrist for up to 1 s. Before, one lost frame made the robot's hand jump 7 cm |
+| Hand or face lost for a moment | The last hand moves along with the wrist for up to 1 s, or for as long as it was touching the head. Before, one lost frame made the robot's hand jump 7 cm. A hidden face is remembered relative to the ears |
 
 **Results**
 | | Old (`--copy angles`) | New |
 |---|---|---|
-| 119 photos with a finger on the lips: robot's fingertip to its own mouth | 30.7 cm | 3.1 cm (9 in 10 within 6.5 cm) |
-| Simulated person: gap between hand and head, 7 kinds of touch | 8–19 cm | 0.8–1.5 cm |
+| Photos with a finger on the lips: robot's fingertip to its own mouth¹ | 30.7 cm | 3.1 cm (9 in 10 within 6.5 cm) |
+| Simulated person: gap between hand and head, 7 kinds of touch² | 8–19 cm | 0.8–1.5 cm |
 | Things on the table reachable without leaving the picture, 75 cm from a laptop | 0 of 6 (stops 21–28 cm short) | 6 of 6 |
 | Hand held still at the table: wobble | 0.52 cm | 0.56 cm |
 | Quick move: how far the robot is behind (without the camera's own delay) | 105 ms | 117 ms sideways, 63 ms up/down |
+| Live app on the project laptop: tracking updates per second | 12.0 | 11.2 (about 6 ms more work per update) |
+
+¹ The 119 of 218 such photos where the tracker found the person, the face and the hand with its fingertip at the lips. In 57 it found no hand at all, and then nothing can be copied.
+² Typical value for each kind of touch, three body shapes at three distances.
 
 **Limits:** a hand hidden behind the head can't be tracked. A hand just in front of the face can count as touching. Beside and on top of the head, only depth says where front-to-back, so the spot can be ~5 cm off. At 60 cm from a laptop the outer objects don't fit in the picture. None of this has been measured on a live webcam yet: `scripts/diagnose.py` does that ("touch your nose", "touch your head", "reach").
 
