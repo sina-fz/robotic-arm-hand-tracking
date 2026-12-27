@@ -6,13 +6,14 @@
     python -m armsim.mirror --no-hand           # arms only (wrists/fingers stay still)
     python -m armsim.mirror --backend split     # the original pose + hand models
     python -m armsim.mirror --beta 5            # snappier (less lag, a bit more jitter); default 3
+    python -m armsim.mirror --look studio       # nicer picture, but fewer frames per second
 
 Two windows open: the webcam (with your tracked skeleton) and the MuJoCo 3D view,
 where the robot stands at a table with blocks, a ball, a can and a bin. Its hands
 really touch them: close your hand around one to pick it up.
 Keys in the webcam window:
     c = calibrate (about 11 s: hold still with open hands, then make fists)
-    r = put the objects back       v = switch camera (table / whole body)
+    r = put the objects back       v = switch camera (table / body / front)
     p = pause following     m = toggle mirror     q / Esc = quit
 
 How it runs
@@ -33,29 +34,15 @@ import time
 os.environ.setdefault("GLOG_minloglevel", "2")
 
 import cv2  # noqa: E402
-import mujoco.viewer  # noqa: E402
 import numpy as np  # noqa: E402
 
 from armsim.calibration import Calibration  # noqa: E402
 from armsim.filters import JointFilter  # noqa: E402
 from armsim.retarget import Retargeter  # noqa: E402
 from armsim.sim import SCENE_PATH, ArmSim  # noqa: E402
+from armsim.studio import CAMERAS, open_viewer, set_camera  # noqa: E402
 from armsim.track import draw_text_panel, draw_tracking, open_camera  # noqa: E402
 from armsim.tracking import SIDES, ArmTracker, TrackingResult  # noqa: E402
-
-# Viewer cameras (lookat, distance, azimuth, elevation). Both look from behind the robot,
-# so its right arm is on the right of the screen - like you in the mirrored webcam.
-CAMERAS = {
-    "table": ((0.42, 0.0, 1.05), 1.3, 0, -72),   # steep view of the hands and the table
-    "body": ((0.15, 0.0, 1.2), 2.0, 15, -18),     # whole robot, arms and head
-}
-
-
-def set_camera(viewer, name: str) -> None:
-    lookat, dist, az, el = CAMERAS[name]
-    viewer.cam.lookat[:] = lookat
-    viewer.cam.distance, viewer.cam.azimuth, viewer.cam.elevation = dist, az, el
-
 
 # Calibration script: (message, seconds, what to record)
 CALIB_STEPS = [
@@ -247,6 +234,7 @@ def main() -> None:
     ap.add_argument("--beta", type=float, default=3.0,
                     help="how much the filter loosens when you move: higher = less lag, a bit more jitter")
     ap.add_argument("--no-calib", action="store_true", help="ignore a saved calibration.json")
+    ap.add_argument("--look", choices=("classic", "studio"), default="classic", help="studio = nicer but slower 3D picture")
     ap.add_argument("--seconds", type=float, default=0, help="quit after N seconds (0 = run until q)")
     args = ap.parse_args()
 
@@ -268,11 +256,8 @@ def main() -> None:
     note_until, note = 0.0, ""
     start = time.perf_counter()
 
-    # Clean view: side panels hidden (Tab = toggle left panel, Shift+Tab = toggle right panel).
-    with mujoco.viewer.launch_passive(arm.model, arm.data, show_left_ui=False, show_right_ui=False) as viewer:
-        camera = "table"
-        set_camera(viewer, camera)
-
+    camera = "table"
+    with open_viewer(arm, args.look, camera) as viewer:
         sim_start = time.perf_counter()
         while viewer.is_running() and worker.is_alive():
             frame_id, frame, res, targets = worker.snapshot()
@@ -296,6 +281,9 @@ def main() -> None:
                 draw_hud(view, res, targets, worker.fps, paused, worker.calibrated, banner)
                 cv2.imshow(win, view)
             key = cv2.waitKey(1) & 0xFF
+            typed = viewer.keys()             # the studio window takes the same keys
+            if key == 255 and typed:
+                key = ord(typed[-1]) & 0xFF
             if key in (ord("q"), 27):
                 break
             if key == ord("m"):
@@ -308,8 +296,10 @@ def main() -> None:
                 with viewer.lock():
                     arm.reset_objects()
             if key == ord("v"):
-                camera = "body" if camera == "table" else "table"
-                set_camera(viewer, camera)
+                names = list(CAMERAS)
+                camera = names[(names.index(camera) + 1) % len(names)]
+                with viewer.lock():
+                    set_camera(viewer.cam, camera)
             if args.seconds and time.perf_counter() - start > args.seconds:
                 break
             time.sleep(1 / 120)

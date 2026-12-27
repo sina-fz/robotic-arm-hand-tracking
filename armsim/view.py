@@ -2,6 +2,7 @@
 
     python -m armsim.view          # sliders: open the "Control" panel on the right
     python -m armsim.view --demo   # scripted wave + hand open/close animation
+    python -m armsim.view --demo --look studio --camera front   # nicest picture, for showing it off
 
 Side panels: Tab toggles the left panel, Shift+Tab toggles the right panel.
 """
@@ -14,6 +15,7 @@ import time
 import mujoco.viewer
 
 from armsim.sim import SCENE_PATH, ArmSim
+from armsim.studio import CAMERAS, open_viewer
 
 FINGERS = ("index", "middle", "ring", "pinky", "thumb")
 
@@ -41,11 +43,13 @@ def demo_targets(t: float) -> dict[str, float]:
     return targets
 
 
-def run_demo(arm: ArmSim) -> None:
-    with mujoco.viewer.launch_passive(arm.model, arm.data, show_left_ui=False, show_right_ui=False) as viewer:
+def run_demo(arm: ArmSim, look: str = "classic", camera: str = "body", seconds: float = 0) -> None:
+    with open_viewer(arm, look, camera) as viewer:
         start = time.perf_counter()
-        while viewer.is_running():
+        while viewer.is_running() and "q" not in viewer.keys():
             t = time.perf_counter() - start
+            if seconds and t > seconds:
+                break
             arm.set_targets(demo_targets(t))
             # Step physics until sim time catches up with wall-clock time.
             while arm.data.time < t:
@@ -57,11 +61,14 @@ def run_demo(arm: ArmSim) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--demo", action="store_true", help="play a scripted animation instead of sliders")
+    parser.add_argument("--look", choices=("classic", "studio"), default="classic", help="demo only: studio = nicer but slower picture")
+    parser.add_argument("--camera", choices=tuple(CAMERAS), default="body", help="demo only")
+    parser.add_argument("--seconds", type=float, default=0, help="demo only: stop after N seconds (0 = until closed)")
     args = parser.parse_args()
 
     arm = ArmSim(SCENE_PATH, ready=True)
     if args.demo:
-        run_demo(arm)
+        run_demo(arm, args.look, args.camera, args.seconds)
     else:
         # The built-in viewer shows one slider per actuator in its Control panel.
         # Only the right panel (it holds the Control sliders); left panel hidden.
