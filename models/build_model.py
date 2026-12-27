@@ -229,6 +229,13 @@ def equality_xml(s: Side) -> str:
     return "\n".join(rows)
 
 
+def hold_xml() -> str:
+    """Links that can tie an object to a hand. All off; armsim/assist.py switches them on."""
+    return "\n    <!-- grasp help, see armsim/assist.py -->" + "".join(
+        f'\n    <weld name="hold_{p}{o}" body1="{p}hand" body2="{o}" active="false" solref="0.015 1"/>'
+        for p in ("r_", "l_") for o in OBJECT_NAMES)
+
+
 def actuator_xml(s: Side) -> str:
     p = s.p
     rows = [
@@ -274,8 +281,10 @@ def scene_xml() -> str:
     for name, kind, size, (x, y), rgba in OBJECTS:
         z = top + (size[2] if kind == "box" else size[0] if kind == "sphere" else size[1]) + 0.001
         sz = " ".join(f"{v:g}" for v in size)
+        # rolling resistance: without it a ball you only brush rolls off the table at constant speed
+        roll = ' condim="6"' if kind == "sphere" else ""
         rows.append(f'{ind}<body name="{name}" pos="{x:g} {y:g} {z:g}">\n{ind}  <freejoint name="{name}"/>{look(name, ind)}\n'
-                    f'{ind}  <geom name="{name}" class="object" type="{kind}" size="{sz}" rgba="{rgba}"/>\n{ind}</body>')
+                    f'{ind}  <geom name="{name}" class="object" type="{kind}" size="{sz}" rgba="{rgba}"{roll}/>\n{ind}</body>')
     return "\n".join(rows)
 
 
@@ -426,7 +435,7 @@ def build(scene: bool = False) -> str:
   <!-- Finger coupling: middle and tip joints follow the base joint (tendon-driven fingers). -->
   <equality>
 {equality_xml(right)}
-{equality_xml(left)}
+{equality_xml(left)}{hold_xml() if scene else ""}
   </equality>
 
   <actuator>

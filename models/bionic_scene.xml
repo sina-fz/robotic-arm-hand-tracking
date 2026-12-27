@@ -676,7 +676,7 @@
     <body name="ball" pos="0.4 0.16 1.071">
       <freejoint name="ball"/>
       <geom class="look" mesh="ball" material="ball"/>
-      <geom name="ball" class="object" type="sphere" size="0.03" rgba="0.93 0.62 0.14 1"/>
+      <geom name="ball" class="object" type="sphere" size="0.03" rgba="0.93 0.62 0.14 1" condim="6"/>
     </body>
     <body name="can" pos="0.4 0.28 1.091">
       <freejoint name="can"/>
@@ -707,6 +707,17 @@
     <joint joint1="l_pinky_3" joint2="l_pinky_1" polycoef="0 0.8 0 0 0"/>
     <joint joint1="l_thumb_2" joint2="l_thumb_1" polycoef="0 0.9 0 0 0"/>
     <joint joint1="l_thumb_3" joint2="l_thumb_1" polycoef="0 0.7 0 0 0"/>
+    <!-- grasp help, see armsim/assist.py -->
+    <weld name="hold_r_block_red" body1="r_hand" body2="block_red" active="false" solref="0.015 1"/>
+    <weld name="hold_r_block_green" body1="r_hand" body2="block_green" active="false" solref="0.015 1"/>
+    <weld name="hold_r_block_blue" body1="r_hand" body2="block_blue" active="false" solref="0.015 1"/>
+    <weld name="hold_r_ball" body1="r_hand" body2="ball" active="false" solref="0.015 1"/>
+    <weld name="hold_r_can" body1="r_hand" body2="can" active="false" solref="0.015 1"/>
+    <weld name="hold_l_block_red" body1="l_hand" body2="block_red" active="false" solref="0.015 1"/>
+    <weld name="hold_l_block_green" body1="l_hand" body2="block_green" active="false" solref="0.015 1"/>
+    <weld name="hold_l_block_blue" body1="l_hand" body2="block_blue" active="false" solref="0.015 1"/>
+    <weld name="hold_l_ball" body1="l_hand" body2="ball" active="false" solref="0.015 1"/>
+    <weld name="hold_l_can" body1="l_hand" body2="can" active="false" solref="0.015 1"/>
   </equality>
 
   <actuator>

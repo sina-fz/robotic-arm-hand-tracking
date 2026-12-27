@@ -15,6 +15,7 @@ really touch them: close your hand around one to pick it up.
 Keys in the webcam window:
     c = calibrate (about 11 s: hold still with open hands, then make fists)
     r = put the objects back       v = switch camera (table / body / front)
+    g = grasp help on / off (on: things stay in your closed hand, off: friction only)
     p = pause following     m = toggle mirror     q / Esc = quit
 
 How it runs
@@ -37,6 +38,7 @@ os.environ.setdefault("GLOG_minloglevel", "2")
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
+from armsim.assist import GraspAssist  # noqa: E402
 from armsim.calibration import Calibration  # noqa: E402
 from armsim.filters import JointFilter  # noqa: E402
 from armsim.retarget import Retargeter  # noqa: E402
@@ -198,7 +200,7 @@ def draw_table_line(view: np.ndarray, space: SpatialRetargeter) -> None:
 
 
 def draw_hud(view: np.ndarray, res: TrackingResult | None, targets: dict[str, float], fps: float,
-             paused: bool, calibrated: bool, note: str, space: SpatialRetargeter | None = None) -> None:
+             paused: bool, calibrated: bool, note: str, space: SpatialRetargeter | None = None, help_on: bool = False) -> None:
     white, good, bad = (255, 255, 255), (120, 255, 120), (80, 160, 255)
     lines = [(f"tracking {fps:4.1f} FPS" + ("   [PAUSED - press p]" if paused else ""), white)]
     for side in SIDES:
@@ -226,7 +228,7 @@ def draw_hud(view: np.ndarray, res: TrackingResult | None, targets: dict[str, fl
         lines.append((far, good) if space.map.table_in_view else (far + " - sit back a bit", bad))
         draw_table_line(view, space)
     lines.append(("calibrated" if calibrated else "not calibrated - press c", good if calibrated else bad))
-    lines.append(("r reset objects   v camera", white))
+    lines.append((f"g grasp help {'ON' if help_on else 'OFF'}   r reset   v camera", white))
     draw_text_panel(view, lines, width=360)
     if note:
         draw_banner(view, note)
@@ -260,6 +262,7 @@ def main() -> None:
     ap.add_argument("--no-calib", action="store_true", help="ignore a saved calibration.json")
     ap.add_argument("--copy", choices=("space", "angles"), default="space",
                     help="space = put the hands where yours are (default), angles = old way, joint angles only")
+    ap.add_argument("--no-help", action="store_true", help="start with the grasp help off (friction only)")
     ap.add_argument("--look", choices=("classic", "studio"), default="classic", help="studio = nicer but slower 3D picture")
     ap.add_argument("--seconds", type=float, default=0, help="quit after N seconds (0 = run until q)")
     args = ap.parse_args()
@@ -272,6 +275,7 @@ def main() -> None:
         worker.apply_calibration(saved)
         print("Loaded calibration.json (press c to redo)")
     worker.start()
+    assist = GraspAssist(arm, on=not args.no_help)
     calibrator = Calibrator(worker)
 
     win = "Bionic Arm - you (q to quit)"
@@ -289,6 +293,7 @@ def main() -> None:
             frame_id, frame, res, targets = worker.snapshot()
             if not paused and targets:
                 arm.set_targets(targets)
+            assist.update()
 
             # physics: catch sim time up with wall-clock time
             now = time.perf_counter() - sim_start
@@ -304,7 +309,7 @@ def main() -> None:
             if frame is not None and frame_id != last_frame_id:
                 last_frame_id = frame_id
                 view = cv2.flip(frame, 1) if mirror else frame.copy()
-                draw_hud(view, res, targets, worker.fps, paused, worker.calibrated, banner, worker.space)
+                draw_hud(view, res, targets, worker.fps, paused, worker.calibrated, banner, worker.space, assist.on)
                 cv2.imshow(win, view)
             key = cv2.waitKey(1) & 0xFF
             typed = viewer.keys()             # the studio window takes the same keys
@@ -320,7 +325,10 @@ def main() -> None:
                 calibrator.start()
             if key == ord("r"):
                 with viewer.lock():
+                    assist.drop()
                     arm.reset_objects()
+            if key == ord("g"):
+                assist.toggle()
             if key == ord("v"):
                 names = list(CAMERAS)
                 camera = names[(names.index(camera) + 1) % len(names)]
