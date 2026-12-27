@@ -359,9 +359,22 @@ def main() -> int:
     gone.pose_visibility[R_WRIST] = 0.2
     r.now = r.clock + 0.05
     report(not any(k.startswith("r_") for k in r(gone)), "no new arm targets when the hand is lost")
+    r, moved, gaps, rng = new(), [], [], np.random.default_rng(0)
+    for i in range(45):                                 # finger on the lips, hand model loses it every 3rd frame
+        frame = p.landmarks(touches(p)["finger on the lips"], None, distance=0.75, camera_up=0.2, rng=rng, size_noise=0.03)
+        if i % 3 == 0:
+            frame.hands = {}
+        r.now = i * 0.08
+        robot.pose(r(frame))
+        moved.append(robot.hand()[0])
+        gaps.append(100 * S.head_gap(robot.d, robot.hand()).min())
+    step = 100 * np.linalg.norm(np.diff(moved[9:], axis=0), axis=1).max()
+    report(step < 2 and max(gaps[9:]) < 2, f"hand lost every 3rd frame, wrist still seen: keeps touching (jumps {step:.1f} cm, gap {max(gaps[9:]):.1f} cm at most)")
+
+    r = new()
     lost_elbow = p.landmarks(g, None, distance=0.75, camera_up=0.2)
     lost_elbow.pose_visibility[R_ELBOW] = 0.05
-    r.now = r.clock + 0.10
+    r.now = 0.1
     q = r(lost_elbow)
     report("r_elbow" in q and "r_index" in q, "elbow out of the picture: arm and fingers still follow")
     del before

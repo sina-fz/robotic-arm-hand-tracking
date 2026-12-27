@@ -35,7 +35,7 @@ import numpy as np
 
 from armsim.filters import OneEuro
 from armsim.retarget import FINGER_LANDMARKS, MIRROR, PREFIX, Retargeter, _unit, clamp, rot_x, rot_y, rot_z, torso_frame
-from armsim.tracking import ARM_IDS, L_EAR, L_SHOULDER, R_EAR, R_SHOULDER, TrackingResult, cross
+from armsim.tracking import ARM_IDS, L_EAR, L_SHOULDER, R_EAR, R_SHOULDER, HandData, TrackingResult, cross
 
 # -- you ---------------------------------------------------------------------------------
 CAMERA_FOV = math.radians(68)      # typical laptop webcam, side to side. Only affects distances, not directions
@@ -47,7 +47,8 @@ YOUR_HEAD = np.array([0.095, 0.078, 0.115])     # half depth, half width, half h
 YOUR_SHOULDER = 0.16               # half the shoulder width
 USUAL_REACH = 0.24                 # where a raised hand usually is, in front of the shoulders
 CLOSE_ENOUGH, FAR_OFF = 0.08, 0.14  # a hand over your face counts as touching if it seems closer than this
-HIDDEN = 0.25                      # metres of depth error it takes to believe a finger is behind the middle of the head
+HIDDEN = 0.35                      # metres of depth error it takes to believe a finger is behind the middle of the head
+CARRY = 1.0                        # seconds to keep using the last seen hand while only the wrist is tracked
 TOUCH_EASE = 0.08                  # seconds to ease onto / off the head
 LEAN_OK = math.radians(15)
 BEHIND = -0.05                     # a palm can be this far behind the shoulders (hand at the back of the head)
@@ -168,7 +169,9 @@ class BodyView:
         self.shoulder_row = self.row_per_metre = 0.5       # to draw a height into the picture
         self.hands: dict[str, HandView] = {}
 
-    def update(self, res: TrackingResult, t: float) -> bool:
+    def update(self, res: TrackingResult, t: float, found: dict[str, HandData] | None = None) -> bool:
+        """`found`: the hands to use, if not simply the ones in `res`."""
+        found = res.hands if found is None else found
         p, vis = res.pose_image, res.pose_visibility
         if p is None or min(vis[L_SHOULDER], vis[R_SHOULDER]) < 0.5:
             self.hands = {}
@@ -210,7 +213,7 @@ class BodyView:
         T = body_frame(res)
         for side in ("right", "left"):
             wrist = ARM_IDS[side][2]
-            hand = res.hand(side)
+            hand = found.get(side)
             if hand is not None:
                 ip = hand.image[:, :2] * [W, H]
                 w = hand.world
@@ -341,7 +344,8 @@ def contact(points: np.ndarray, over: np.ndarray, half_depth: float, about: floa
     about: roughly how far the palm seems to be in front of the head's middle. A point over the head
     can be in front of it or hidden behind it (the thumb, with your palm on your ear), so every
     possible touch is tried and the closest to `about` wins. Behind the middle of the face is very
-    unlikely (the tracker couldn't see it there), near the outline it is normal: see HIDDEN.
+    unlikely (the tracker couldn't see it there), and so is the palm; a fingertip near the outline is
+    normal: see HIDDEN.
     Returns the palm's distance, which side each point is on (+1 front, -1 behind, 0 beside the
     head) and how much each point is 'the one that touches' (sum 1)."""
     x, s = points[:, 0], surface(over / 0.8, half_depth)        # 0.8: near the outline it counts as beside
@@ -350,7 +354,10 @@ def contact(points: np.ndarray, over: np.ndarray, half_depth: float, about: floa
         tries = np.concatenate([s[on] - x[on], -s[on] - x[on]])
         at = tries[:, None] + x[None, on]
         fits = (np.abs(at) >= s[on] - 1e-6).all(1)
-        hidden = ((at < 0) * (0.02 + HIDDEN * s[on] / half_depth)).sum(1)
+        unlikely = 0.02 + HIDDEN * (s[on] / half_depth) ** 2
+        if on[0]:
+            unlikely[0] = HIDDEN                                # points[0] is the palm itself
+        hidden = ((at < 0) * unlikely).sum(1)
         cost = np.abs(tries - about) + hidden + np.where(fits, 0.0, np.inf)
         stop = float(tries[np.argmin(cost)])
     else:
@@ -378,6 +385,8 @@ class SpatialRetargeter(Retargeter):
         self.pull: dict[str, np.ndarray | None] = {"right": None, "left": None}   # shift toward the head
         self.new_pull, self.ease, self.before = np.zeros(3), 1.0, None
         self.neck = {"neck_yaw": 0.0, "neck_pitch": 0.0, "neck_roll": 0.0}
+        self.seen: dict[str, tuple] = {}    # last tracked hand: time, HandData, wrist in the picture
+        self.fingers: dict[str, dict[str, float]] = {"right": {}, "left": {}}
         self.now: float | None = None       # set this to replay recordings at their own speed
 
     # -- fingers -------------------------------------------------------------
@@ -457,7 +466,10 @@ class SpatialRetargeter(Retargeter):
     def __call__(self, res: TrackingResult) -> dict[str, float]:
         self.raw_hand, self.raw_head = {}, {}
         t = time.perf_counter() if self.now is None else self.now
-        if res.pose_world is None or not self.view.update(res, t):
+        if res.pose_world is None:
+            return {}
+        found = self._carry(res, t)
+        if not self.view.update(res, t, found):
             return {}
         self.map.fit(self.view.lowest if self.table else -1.0)
         self.ease = 1.0 if self.before is None else 1 - math.exp(-max(t - self.before, 0.0) / TOUCH_EASE)
@@ -469,8 +481,24 @@ class SpatialRetargeter(Retargeter):
             targets.update(self.neck)
         self._share_depth()
         for side in self.sides:
-            targets.update(self._side(side, res, T))
+            targets.update(self._side(side, res, T, found.get(side)))
         return targets
+
+    def _carry(self, res: TrackingResult, t: float) -> dict[str, HandData]:
+        """The hand model often loses a hand for a frame or two while the body model still has the wrist.
+        Then the last hand moves along with the wrist, so nothing jumps and nothing freezes."""
+        found = dict(res.hands)
+        for side in ("right", "left"):
+            i = ARM_IDS[side][2]
+            wrist = res.pose_image[i, :2]
+            if side in found:
+                self.seen[side] = (t, found[side], wrist.copy())
+            elif side in self.seen and t - self.seen[side][0] < CARRY and res.pose_visibility[i] > 0.5:
+                _, hand, was = self.seen[side]
+                image = hand.image.copy()
+                image[:, :2] += wrist - was
+                found[side] = HandData(image=image, world=hand.world)
+        return found
 
     def _share_depth(self) -> None:
         """Hands that meet in the picture are at the same depth."""
@@ -480,14 +508,14 @@ class SpatialRetargeter(Retargeter):
             mean = 0.5 * (a.palm[0] + b.palm[0])
             a.palm[0], b.palm[0] = (x + w * (mean - x) for x in (a.palm[0], b.palm[0]))
 
-    def _side(self, side: str, res: TrackingResult, T: np.ndarray) -> dict[str, float]:
+    def _side(self, side: str, res: TrackingResult, T: np.ndarray, hand: HandData | None) -> dict[str, float]:
         p, Ts = PREFIX[side], T if side == "right" else MIRROR @ T
-        hand = res.hand(side) if self.hands else None
-        H, out, q = None, {}, {}
+        hand = hand if self.hands else None
+        H, out, q = None, {}, self.fingers[side]
         if hand is not None:            # fingers only need the hand, not the arm
             H = self.hand_frame(hand.world, Ts)
             out = self.finger_angles(side, hand.world, Ts, H)
-            q = {k[2:]: v for k, v in out.items()}
+            q = self.fingers[side] = {k[2:]: v for k, v in out.items()}
         seen = self.view.hands.get(side)
         if seen is None or not seen.in_view:
             self.touch[side], self.pull[side] = 0.0, None
