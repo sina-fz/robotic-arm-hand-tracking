@@ -18,6 +18,7 @@ Important choices
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,6 +76,8 @@ class TrackingResult:
     pose_visibility: np.ndarray | None = None  # (33,)
     hands: dict[str, HandData] = field(default_factory=dict)   # "right"/"left" -> HandData
     face_image: np.ndarray | None = None       # (478, 3) when the backend provides it
+    width: int = 1280                          # picture size in pixels (image coords are 0..1)
+    height: int = 720
 
     def arm_visible(self, side: str = "right") -> bool:
         if self.pose_visibility is None:
@@ -162,7 +165,7 @@ class ArmTracker:
             frame_bgr = cv2.resize(frame_bgr, (self.process_width, round(h * self.process_width / w)),
                                    interpolation=cv2.INTER_AREA)
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
-        out = TrackingResult(timestamp_ms=timestamp_ms)
+        out = TrackingResult(timestamp_ms=timestamp_ms, width=w, height=h)
         if self.backend == "holistic":
             self._process_holistic(image, timestamp_ms, out)
         else:
@@ -219,10 +222,15 @@ class ArmTracker:
 # ---------------------------------------------------------------------------
 # Small geometry helpers
 # ---------------------------------------------------------------------------
+def cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """a x b for two 3-vectors. np.cross does the same but is ~10x slower (it handles any shape)."""
+    return np.array([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]])
+
+
 def angle_between(u: np.ndarray, v: np.ndarray) -> float:
     """Angle in radians between two vectors."""
     # atan2(|u x v|, u.v) is exact for small angles, unlike arccos.
-    return float(np.arctan2(np.linalg.norm(np.cross(u, v)), np.dot(u, v)))
+    return math.atan2(math.hypot(*cross(u, v)), float(np.dot(u, v)))
 
 
 def elbow_angle(pose_world: np.ndarray, side: str = "right") -> float:

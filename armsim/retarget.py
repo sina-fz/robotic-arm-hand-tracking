@@ -56,7 +56,7 @@ import numpy as np
 
 from armsim.tracking import (
     ARM_IDS, INDEX, L_EAR, L_HIP, L_SHOULDER, MIDDLE, NOSE, PINKY, R_EAR, R_HIP, R_SHOULDER, RING,
-    WRIST, TrackingResult, angle_between,
+    WRIST, TrackingResult, angle_between, cross,
 )
 
 PREFIX = {"right": "r_", "left": "l_"}
@@ -89,7 +89,12 @@ def rot_z(t: float) -> np.ndarray:
 
 
 def _unit(v: np.ndarray) -> np.ndarray:
-    return v / (np.linalg.norm(v) + 1e-12)
+    return v / (math.sqrt(v @ v) + 1e-12)
+
+
+def clamp(x: float, lo: float, hi: float) -> float:
+    """np.clip for a single number, about 10x faster."""
+    return float(min(max(x, lo), hi))
 
 
 def torso_frame(pose_world: np.ndarray, visibility: np.ndarray | None = None) -> np.ndarray:
@@ -104,11 +109,11 @@ def torso_frame(pose_world: np.ndarray, visibility: np.ndarray | None = None) ->
     up = _unit(sh_mid - hip_mid)
     if visibility is not None:
         hip_vis = float(min(visibility[L_HIP], visibility[R_HIP]))
-        w = float(np.clip((hip_vis - 0.3) / 0.4, 0.0, 1.0))   # 1 = trust hips, 0 = trust camera
+        w = clamp((hip_vis - 0.3) / 0.4, 0.0, 1.0)   # 1 = trust hips, 0 = trust camera
         up = _unit(w * up + (1 - w) * np.array([0.0, -1.0, 0.0]))
     left = pose_world[L_SHOULDER] - pose_world[R_SHOULDER]
     left = _unit(left - np.dot(left, up) * up)
-    forward = np.cross(left, up)
+    forward = cross(left, up)
     return np.vstack([forward, left, up])
 
 
@@ -132,23 +137,27 @@ class Retargeter:
     # -- arm -----------------------------------------------------------------
     def arm_angles(self, side: str, pose_world: np.ndarray, T: np.ndarray) -> dict[str, float]:
         """T is the (side-mirrored) torso frame. Returns UNprefixed names."""
-        p, prev = PREFIX[side], self.prev[side]
         sh, el, wr = ARM_IDS[side]
-        d = _unit(T @ (pose_world[el] - pose_world[sh]))
-        abd = math.asin(float(np.clip(-d[1], -1.0, 1.0)))
+        return self.arm_from_bones(side, T @ (pose_world[el] - pose_world[sh]), T @ (pose_world[wr] - pose_world[el]))
+
+    def arm_from_bones(self, side: str, upper_bone: np.ndarray, fore_bone: np.ndarray) -> dict[str, float]:
+        """Joint angles from the directions of the two arm bones (torso frame, as a right arm)."""
+        p, prev = PREFIX[side], self.prev[side]
+        d = _unit(upper_bone)
+        abd = math.asin(clamp(-d[1], -1.0, 1.0))
         flex = math.atan2(d[0], -d[2])
         if flex < -math.pi / 2:          # arm up and slightly back: keep it continuous (e.g. 200 deg not -160)
             flex += 2 * math.pi
         # Blend toward the previous flex as we approach the sideways blind spot.
-        w = float(np.clip((math.cos(abd) - 0.15) / 0.25, 0.0, 1.0))
+        w = clamp((math.cos(abd) - 0.15) / 0.25, 0.0, 1.0)
         flex = w * flex + (1 - w) * prev["shoulder_flex"]
         flex, abd = self._clip(p + "shoulder_flex", flex), self._clip(p + "shoulder_abd", abd)
 
         upper = rot_y(-flex) @ rot_x(-abd)               # frame of the upper arm before shoulder_rot
-        f = upper.T @ _unit(T @ (pose_world[wr] - pose_world[el]))
+        f = upper.T @ _unit(fore_bone)
         elbow = math.atan2(math.hypot(f[0], f[1]), -f[2])
         rot = math.atan2(f[1], f[0])
-        w = float(np.clip((math.sin(elbow) - 0.2) / 0.3, 0.0, 1.0))   # straight elbow -> rotation unknown
+        w = clamp((math.sin(elbow) - 0.2) / 0.3, 0.0, 1.0)   # straight elbow -> rotation unknown
         rot = w * rot + (1 - w) * prev["shoulder_rot"]
         elbow, rot = self._clip(p + "elbow", elbow), self._clip(p + "shoulder_rot", rot)
 
@@ -163,7 +172,7 @@ class Retargeter:
         down = _unit(T @ (knuckles_mid - hand_world[WRIST]))          # finger direction
         across = T @ (hand_world[INDEX[0]] - hand_world[PINKY[0]])
         across = _unit(across - np.dot(across, down) * down)
-        palm = np.cross(-down, across)
+        palm = cross(-down, across)
         return np.column_stack([across, palm, -down])
 
     @staticmethod
@@ -185,7 +194,7 @@ class Retargeter:
             self.prev[side]["shoulder_rot"] = arm["shoulder_rot"]
             M = self._forearm_to_hand(arm, H)
             forearm_rot = math.atan2(-M[0, 1], M[1, 1])
-        wrist_flex = math.asin(float(np.clip(M[2, 1], -1.0, 1.0)))
+        wrist_flex = math.asin(clamp(M[2, 1], -1.0, 1.0))
         wrist_dev = -math.atan2(-M[2, 0], M[2, 2])
         return {
             "forearm_rot": self._clip(p + "forearm_rot", forearm_rot),
@@ -202,11 +211,11 @@ class Retargeter:
         for name, (mcp, pip, dip, tip) in FINGER_LANDMARKS.items():
             seg1, seg2, seg3 = h[pip] - h[mcp], h[dip] - h[pip], h[tip] - h[dip]
             s = _unit(to_palm @ seg1)                       # first segment seen from the palm
-            knuckle = math.asin(float(np.clip(s[1], -1.0, 1.0)))   # bend toward the palm (+y)
+            knuckle = math.asin(clamp(s[1], -1.0, 1.0))   # bend toward the palm (+y)
             raw[p + name] = (knuckle + angle_between(seg1, seg2) + angle_between(seg2, seg3)) / FINGER_COUPLING_SUM
             if name in SPREAD_FINGERS:
                 spread = math.atan2(s[0], -s[2])           # sideways, toward the thumb (+x)
-                fade = float(np.clip((math.cos(knuckle) - 0.3) / 0.4, 0.0, 1.0))
+                fade = clamp((math.cos(knuckle) - 0.3) / 0.4, 0.0, 1.0)
                 raw[p + name + "_spread"] = spread * fade
         # Thumb: landmarks 1 (CMC), 2 (MCP), 3 (IP), 4 (tip)
         t1, t2, t3 = h[2] - h[1], h[3] - h[2], h[4] - h[3]
@@ -230,11 +239,11 @@ class Retargeter:
         left = _unit(T @ (pose_world[L_EAR] - pose_world[R_EAR]))
         fwd = T @ (pose_world[NOSE] - ear_mid)
         fwd = _unit(fwd - np.dot(fwd, left) * left)
-        up = np.cross(fwd, left)
+        up = cross(fwd, left)
         M = np.column_stack([fwd, left, up])               # head frame in the torso frame
         raw = {
             "neck_yaw": math.atan2(M[1, 0], M[0, 0]),
-            "neck_pitch": math.asin(float(np.clip(-M[2, 0], -1.0, 1.0))),
+            "neck_pitch": math.asin(clamp(-M[2, 0], -1.0, 1.0)),
             "neck_roll": math.atan2(M[2, 1], M[2, 2]),
         }
         self.raw_head = dict(raw)
