@@ -22,3 +22,6 @@ calibration.json
 
 # Local test pictures
 scratch/
+
+# MuJoCo writes warnings here
+MUJOCO_LOG.TXT
