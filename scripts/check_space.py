@@ -359,17 +359,19 @@ def main() -> int:
     gone.pose_visibility[R_WRIST] = 0.2
     r.now = r.clock + 0.05
     report(not any(k.startswith("r_") for k in r(gone)), "no new arm targets when the hand is lost")
-    r, moved, gaps, rng = new(), [], [], np.random.default_rng(0)
-    for i in range(45):                                 # finger on the lips, hand model loses it every 3rd frame
-        frame = p.landmarks(touches(p)["finger on the lips"], None, distance=0.75, camera_up=0.2, rng=rng, size_noise=0.03)
-        if i % 3 == 0:
-            frame.hands = {}
-        r.now = i * 0.08
-        robot.pose(r(frame))
-        moved.append(robot.hand()[0])
-        gaps.append(100 * S.head_gap(robot.d, robot.hand()).min())
-    step = 100 * np.linalg.norm(np.diff(moved[9:], axis=0), axis=1).max()
-    report(step < 2 and max(gaps[9:]) < 2, f"hand lost every 3rd frame, wrist still seen: keeps touching (jumps {step:.1f} cm, gap {max(gaps[9:]):.1f} cm at most)")
+    for what, part, lost in (("hand lost every 3rd frame", "hands", lambda i: i % 3 == 0), ("hand lost for 2 s", "hands", lambda i: 15 <= i < 40),
+                             ("face hidden for 2 s", "face_image", lambda i: 15 <= i < 40)):
+        r, moved, gaps, rng = new(), [], [], np.random.default_rng(0)
+        for i in range(50):                             # finger on the lips, wrist still seen
+            frame = p.landmarks(touches(p)["finger on the lips"], None, distance=0.75, camera_up=0.2, rng=rng, size_noise=0.03)
+            if lost(i):
+                setattr(frame, part, {} if part == "hands" else None)
+            r.now = i * 0.08
+            robot.pose(r(frame))
+            moved.append(robot.hand()[0])
+            gaps.append(100 * S.head_gap(robot.d, robot.hand()).min())
+        step = 100 * np.linalg.norm(np.diff(moved[9:], axis=0), axis=1).max()
+        report(step < 2 and max(gaps[9:]) < 2, f"{what}, wrist still seen: finger stays on the lips (jumps {step:.1f} cm, gap {max(gaps[9:]):.1f} cm at most)")
 
     r = new()
     lost_elbow = p.landmarks(g, None, distance=0.75, camera_up=0.2)

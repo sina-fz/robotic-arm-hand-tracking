@@ -48,7 +48,7 @@ YOUR_SHOULDER = 0.16               # half the shoulder width
 USUAL_REACH = 0.24                 # where a raised hand usually is, in front of the shoulders
 CLOSE_ENOUGH, FAR_OFF = 0.08, 0.14  # a hand over your face counts as touching if it seems closer than this
 HIDDEN = 0.35                      # metres of depth error it takes to believe a finger is behind the middle of the head
-CARRY = 1.0                        # seconds to keep using the last seen hand while only the wrist is tracked
+CARRY = 1.0                        # seconds to keep using the last seen hand while only the wrist is tracked (no limit on the head)
 TOUCH_EASE = 0.08                  # seconds to ease onto / off the head
 LEAN_OK = math.radians(15)
 BEHIND = -0.05                     # a palm can be this far behind the shoulders (hand at the back of the head)
@@ -168,6 +168,8 @@ class BodyView:
         self.lowest = -0.3                     # lowest palm height the camera can still see, from the shoulders
         self.shoulder_row = self.row_per_metre = 0.5       # to draw a height into the picture
         self.hands: dict[str, HandView] = {}
+        # the last face seen, compared with the body model: scale, head's middle from the ears, half its size (metres)
+        self.face_was = (1.0, np.array([0.0, -0.01]), YOUR_HEAD[1:])
 
     def update(self, res: TrackingResult, t: float, found: dict[str, HandData] | None = None) -> bool:
         """`found`: the hands to use, if not simply the ones in `res`."""
@@ -181,13 +183,15 @@ class BodyView:
         f = 0.5 * W / math.tan(CAMERA_FOV / 2)
         px = p[:, :2] * [W, H]
         # metres per pixel at the face
+        # Second opinion for when a hand hides the face: shoulders + ears, with the body model's size for them.
         face = res.face_image
+        ids = [L_SHOULDER, R_SHOULDER, L_EAR, R_EAR]
+        a, b = px[ids] - px[ids].mean(0), (res.pose_world[ids] - res.pose_world[ids].mean(0))[:, :2]
+        m_body = np.linalg.norm(b) / (np.linalg.norm(a) + 1e-9)
+        ears = 0.5 * (px[L_EAR] + px[R_EAR])
+        m = m_body * self.face_was[0]
         if face is not None:
             m = FACE_WIDTH / (np.linalg.norm((face[234] - face[454]) * [W, H, W]) + 1e-9)
-        else:   # no face found: shoulders + ears, using the body model's own size for them
-            ids = [L_SHOULDER, R_SHOULDER, L_EAR, R_EAR]
-            a, b = px[ids] - px[ids].mean(0), (res.pose_world[ids] - res.pose_world[ids].mean(0))[:, :2]
-            m = np.linalg.norm(b) / (np.linalg.norm(a) + 1e-9)
         m = math.exp(self.scale(math.log(m), t))
         z_face = f * m
         z_body = z_face + FACE_AHEAD
@@ -205,9 +209,9 @@ class BodyView:
             fpx = face[:, :2] * [W, H]
             top, chin = fpx[10, 1] - 0.045 / m, fpx[152, 1]
             head, half = np.array([0.5 * (fpx[234, 0] + fpx[454, 0]), 0.5 * (top + chin)]), np.array([YOUR_HEAD[1] / m, 0.5 * (chin - top)])
+            self.face_was = (m / m_body, (head - ears) * m, half * m)
         else:
-            head = 0.5 * (px[L_EAR] + px[R_EAR]) - [0, 0.01 / m]
-            half = YOUR_HEAD[1:] / m
+            head, half = ears + self.face_was[1] / m, self.face_was[2] / m
         half = np.maximum(half, 1.0)
 
         T = body_frame(res)
@@ -486,14 +490,15 @@ class SpatialRetargeter(Retargeter):
 
     def _carry(self, res: TrackingResult, t: float) -> dict[str, HandData]:
         """The hand model often loses a hand for a frame or two while the body model still has the wrist.
-        Then the last hand moves along with the wrist, so nothing jumps and nothing freezes."""
+        Then the last hand moves along with the wrist, so nothing jumps and nothing freezes. A hand on the
+        head is carried for as long as the wrist is seen: the head often hides part of it for seconds."""
         found = dict(res.hands)
         for side in ("right", "left"):
             i = ARM_IDS[side][2]
             wrist = res.pose_image[i, :2]
             if side in found:
                 self.seen[side] = (t, found[side], wrist.copy())
-            elif side in self.seen and t - self.seen[side][0] < CARRY and res.pose_visibility[i] > 0.5:
+            elif side in self.seen and res.pose_visibility[i] > 0.5 and (t - self.seen[side][0] < CARRY or self.touch[side] > 0.5):
                 _, hand, was = self.seen[side]
                 image = hand.image.copy()
                 image[:, :2] += wrist - was
