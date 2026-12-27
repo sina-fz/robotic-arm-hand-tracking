@@ -1,8 +1,10 @@
 """The 3D window. open_viewer() returns one of two looks with the same few methods:
 
-  * "classic" (default): MuJoCo's own viewer. Fast, so the robot follows you without lag.
+  * "classic" (default): MuJoCo's own viewer. It draws on its own thread, so it never holds up
+    the physics or the webcam window.
   * "studio": MuJoCo's physically based renderer (Filament), with soft shadows and real
-    material reflections. Nicer for demos and pictures, but several times slower to draw.
+    material reflections. Nicer for demos and pictures, but it draws in the app's main loop, so
+    everything updates less often.
 
     with open_viewer(arm, "classic", "table") as viewer:
         while viewer.is_running():
