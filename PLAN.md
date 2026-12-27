@@ -91,7 +91,20 @@ Measured first, then built:
 ### Phase 7: Show the dexterity 🚧
 The robot now stands at a table it can actually interact with.
 
-**7a, looks:** materials (white shell, carbon joints, glowing blue accents, rubber fingertip pads), shadows, a visor head, tapered fingers and forearms.
+**7a, looks:** every visible part is modelled in code. `models/shells.py` is a small CAD toolkit (lofts, cover plates, turned parts, rounded boxes) and `models/robot_parts.py` is the design itself.
+
+Design rules, taken from how current humanoids are designed:
+- matte pearl shells over a graphite structure: two tones, no glowing strips or chrome
+- shells stop short of every joint; whatever moves is dark and recessed
+- every edge is rounded, and seams are real gaps
+- human proportions with a calm dark visor, not a pretend face
+
+| Design choice | Why |
+|---|---|
+| Looks and physics are separate: the visible meshes have no mass and touch nothing, and the simple physics shapes are hidden (geom group 3) | The look can change without changing how the robot moves. Checked: same masses, and identical joint positions after 4 s of motion |
+| Classic viewer by default, `--look studio` as an option | Studio (MuJoCo's Filament renderer) has better light and materials, but with tracking running it drew 14 frames/s against 49 on the project laptop |
+| The viewer gets positions only (`sync(state_only=True)`) | A plain `sync()` copies every mesh each frame: 3.7 ms instead of 0.45 ms. With this, the live app runs as fast as before the redesign |
+| Thin cover plates cast no shadow of their own | The solid part below already does; otherwise they speckle themselves |
 
 **7b, touching things:** `models/bionic_scene.xml` = robot + table + 3 blocks, a ball, a can and a bin (`bionic_body.xml` stays robot-only for the tests).
 | Design choice | Why |
@@ -103,7 +116,7 @@ The robot now stands at a table it can actually interact with.
 
 `scripts/check_grasp.py` proves the grip with physics only (no "magic" attachment): it puts an object against each palm, closes the hand, lifts the arm 30° and twists the forearm. Result: blocks, ball and can all held by both hands (blocks move 0.5 cm in the grip, round things settle 2–3 cm and stay). Sanity check: with an open hand the block drops.
 
-In `armsim.mirror`: **r** puts the objects back, **v** switches between the table camera and the whole-body camera.
+In `armsim.mirror`: **r** puts the objects back, **v** switches camera (table, body, front).
 
 **Next:**
 - 7c: grasp assist (optional weld when the hand closes on an object) with an on-screen ASSIST ON/OFF label, for when tracking noise makes a pure-friction grip hard
@@ -121,9 +134,13 @@ In `armsim.mirror`: **r** puts the objects back, **v** switches between the tabl
 
 ```
 models/build_model.py     generates the robot (two mirrored arms + head)
+models/robot_parts.py     what the robot looks like (every visible part)
+models/shells.py          small CAD toolkit the parts are made with
+models/meshes/            the generated parts, don't edit by hand
 models/bionic_body.xml    the generated robot (MJCF), don't edit by hand
 models/bionic_scene.xml   robot + table + objects (used by the apps)
 armsim/sim.py             ArmSim wrapper (set_target / step / read angles)
+armsim/studio.py          the 3D window (classic or studio look) and its cameras
 armsim/view.py            viewer with sliders + demo animation
 armsim/tracking.py        ArmTracker (Holistic, or pose + hand landmarkers)
 armsim/track.py           webcam window with skeleton + HUD
