@@ -6,6 +6,7 @@
     python -m armsim.mirror --no-hand           # arms only (wrists/fingers stay still)
     python -m armsim.mirror --backend split     # the original pose + hand models
     python -m armsim.mirror --beta 5            # snappier (less lag, a bit more jitter); default 3
+    python -m armsim.mirror --copy angles       # old way: copy joint angles only (no touching, no reach help)
     python -m armsim.mirror --look studio       # nicer picture, but fewer frames per second
 
 Two windows open: the webcam (with your tracked skeleton) and the MuJoCo 3D view,
@@ -40,6 +41,7 @@ from armsim.calibration import Calibration  # noqa: E402
 from armsim.filters import JointFilter  # noqa: E402
 from armsim.retarget import Retargeter  # noqa: E402
 from armsim.sim import SCENE_PATH, ArmSim  # noqa: E402
+from armsim.space import SpatialRetargeter  # noqa: E402
 from armsim.studio import CAMERAS, open_viewer, set_camera  # noqa: E402
 from armsim.track import draw_text_panel, draw_tracking, open_camera  # noqa: E402
 from armsim.tracking import SIDES, ArmTracker, TrackingResult  # noqa: E402
@@ -60,7 +62,9 @@ class TrackingWorker(threading.Thread):
         super().__init__(daemon=True)
         self.args = args
         sides = SIDES if args.arms == "both" else (args.arms,)
-        self.retarget = Retargeter(limits, sides=sides, head=not args.no_head, hands=not args.no_hand)
+        kind = SpatialRetargeter if args.copy == "space" else Retargeter
+        self.retarget = kind(limits, sides=sides, head=not args.no_head, hands=not args.no_hand)
+        self.space = self.retarget if args.copy == "space" else None      # what the HUD shows about distance and reach
         self.filter = JointFilter(min_cutoff=args.smooth, beta=args.beta)
         self.lock = threading.Lock()
         self.frame: np.ndarray | None = None
@@ -183,15 +187,31 @@ class Calibrator:
         print("\nCalibration saved to calibration.json\n" + cal.summary())
 
 
+def draw_table_line(view: np.ndarray, space: SpatialRetargeter) -> None:
+    """Thin line in the webcam picture: hands down here = robot's hands at its table."""
+    row = space.view.row_of(space.map.table_height())
+    if space.view.distance and 0.3 < row < 1.0:
+        h, w = view.shape[:2]
+        y = int(row * h)
+        cv2.line(view, (int(0.12 * w), y), (int(0.88 * w), y), (200, 200, 200), 1, cv2.LINE_AA)
+        cv2.putText(view, "table", (int(0.885 * w), y + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5 * h / 720, (200, 200, 200), 1, cv2.LINE_AA)
+
+
 def draw_hud(view: np.ndarray, res: TrackingResult | None, targets: dict[str, float], fps: float,
-             paused: bool, calibrated: bool, note: str) -> None:
+             paused: bool, calibrated: bool, note: str, space: SpatialRetargeter | None = None) -> None:
     white, good, bad = (255, 255, 255), (120, 255, 120), (80, 160, 255)
     lines = [(f"tracking {fps:4.1f} FPS" + ("   [PAUSED - press p]" if paused else ""), white)]
     for side in SIDES:
         p = side[0] + "_"
-        arm_ok = bool(res and res.arm_visible(side))
         hand_ok = bool(res and res.hand(side) is not None)
+        if space is None:
+            arm_ok = bool(res and res.arm_visible(side))
+        else:
+            seen = space.view.hands.get(side)
+            arm_ok = seen is not None and seen.in_view
         state = ("following" if arm_ok else "lost - holding") + (" + hand" if hand_ok else "")
+        if arm_ok and space is not None and space.touch[side] > 0.5:
+            state = "touching the head"
         lines.append((f"{side.upper():5s} {state}", good if arm_ok else bad))
         if p + "elbow" in targets:
             lines.append((f"   elbow {math.degrees(targets[p + 'elbow']):4.0f}  index {math.degrees(targets.get(p + 'index', 0)):4.0f}"
@@ -201,6 +221,10 @@ def draw_hud(view: np.ndarray, res: TrackingResult | None, targets: dict[str, fl
     if "neck_yaw" in targets:
         lines.append((f"   yaw {math.degrees(targets['neck_yaw']):4.0f}  pitch {math.degrees(targets['neck_pitch']):4.0f}"
                       f"  roll {math.degrees(targets['neck_roll']):4.0f} deg", white))
+    if space is not None and space.view.distance:
+        far = f"you: about {100 * space.view.distance:.0f} cm away"
+        lines.append((far, good) if space.map.table_in_view else (far + " - sit back a bit", bad))
+        draw_table_line(view, space)
     lines.append(("calibrated" if calibrated else "not calibrated - press c", good if calibrated else bad))
     lines.append(("r reset objects   v camera", white))
     draw_text_panel(view, lines, width=360)
@@ -234,6 +258,8 @@ def main() -> None:
     ap.add_argument("--beta", type=float, default=3.0,
                     help="how much the filter loosens when you move: higher = less lag, a bit more jitter")
     ap.add_argument("--no-calib", action="store_true", help="ignore a saved calibration.json")
+    ap.add_argument("--copy", choices=("space", "angles"), default="space",
+                    help="space = put the hands where yours are (default), angles = old way, joint angles only")
     ap.add_argument("--look", choices=("classic", "studio"), default="classic", help="studio = nicer but slower 3D picture")
     ap.add_argument("--seconds", type=float, default=0, help="quit after N seconds (0 = run until q)")
     args = ap.parse_args()
@@ -278,7 +304,7 @@ def main() -> None:
             if frame is not None and frame_id != last_frame_id:
                 last_frame_id = frame_id
                 view = cv2.flip(frame, 1) if mirror else frame.copy()
-                draw_hud(view, res, targets, worker.fps, paused, worker.calibrated, banner)
+                draw_hud(view, res, targets, worker.fps, paused, worker.calibrated, banner, worker.space)
                 cv2.imshow(win, view)
             key = cv2.waitKey(1) & 0xFF
             typed = viewer.keys()             # the studio window takes the same keys
