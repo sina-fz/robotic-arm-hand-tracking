@@ -180,7 +180,7 @@ class Loft:
         def end(kind, size, z, sign):
             sec = self.section(z)[0].copy()
             out = []
-            steps = 5 if kind == "edge" else 12
+            steps = (3 if size < 0.0065 else 5) if kind == "edge" else (6 if size < 0.012 else 12)
             for ph in np.linspace(0, math.pi / 2, steps + 1)[1:]:
                 r = sec.copy()
                 if kind == "edge":
@@ -264,9 +264,16 @@ class Loft:
 # ---------------------------------------------------------------------------
 # turned parts and boxes
 # ---------------------------------------------------------------------------
-def lathe(profile, around=56, squash=1.0) -> Mesh:
+def sides_for(radius: float, off_by: float = 0.0001) -> int:
+    """How many sides a circle needs to stay within 0.1 mm of round. Small parts get few:
+    every triangle costs drawing time, and nobody can see them on a fingertip."""
+    return int(np.clip(math.ceil(math.pi / math.acos(1 - off_by / max(radius, 2 * off_by))), 16, 72))
+
+
+def lathe(profile, around=None, squash=1.0) -> Mesh:
     """Spin [(radius, z), ...] around z. squash < 1 flattens it front-to-back (x)."""
     p = np.array(profile, float)
+    around = around or sides_for(p[:, 0].max())
     th = np.linspace(0, 2 * math.pi, around, endpoint=False)
     rings = [np.column_stack([squash * r * np.cos(th), r * np.sin(th), np.full(around, z)]) for r, z in p]
     return _outward(Mesh(np.vstack(rings), _grid_faces(len(rings), around)))
@@ -276,14 +283,14 @@ def disc(radius, height, edge=0.0015, dish=0.0, groove=None) -> Mesh:
     """Flat round cap standing on z=0 (joint covers). `dish` hollows the face, `groove` =
     (radius, width, depth) cuts a ring into it."""
     prof = [(0, 0), (radius, 0), (radius, height - edge)]
-    prof += [(radius - edge * (1 - math.cos(a)), height - edge + edge * math.sin(a)) for a in np.linspace(0, math.pi / 2, 5)[1:]]
+    prof += [(radius - edge * (1 - math.cos(a)), height - edge + edge * math.sin(a)) for a in np.linspace(0, math.pi / 2, 4)[1:]]
     if groove:
         gr, gw, gd = groove
         prof += [(gr + gw / 2, height), (gr + gw / 2, height - gd), (gr - gw / 2, height - gd), (gr - gw / 2, height)]
         start = gr - gw / 2
     else:
         start = radius - edge
-    prof += [(start * k, height - dish * (1 - k * k)) for k in (0.75, 0.5, 0.25, 0.0)]
+    prof += [(start * k, height - dish * (1 - k * k)) for k in ((0.66, 0.33, 0.0) if dish else (0.0,))]
     return lathe(prof)
 
 

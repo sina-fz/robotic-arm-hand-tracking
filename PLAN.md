@@ -104,6 +104,7 @@ Design rules, taken from how current humanoids are designed:
 | Looks and physics are separate: the visible meshes have no mass and touch nothing, and the simple physics shapes are hidden (geom group 3) | The look can change without changing how the robot moves. Checked: same masses, and identical joint positions after 4 s of motion |
 | Classic viewer by default, `--look studio` as an option | Studio (MuJoCo's Filament renderer) has better light and materials, but it draws inside the main loop, which also runs the physics and the webcam window. On the project laptop the live app then loops 14 times/s instead of about 34 |
 | The viewer gets positions only (`sync(state_only=True)`) | A plain `sync()` copies every mesh each frame: 3.7 ms instead of 0.45 ms. With this, the live app loops as often as before the redesign |
+| Round parts get only as many sides as they need to stay within 0.1 mm of a circle | 40% fewer triangles with no visible difference; with tracking running, a frame now draws as fast as the old simple robot |
 | Thin cover plates cast no shadow of their own | The solid part below already does; otherwise they speckle themselves |
 
 **7b, touching things:** `models/bionic_scene.xml` = robot + table + 3 blocks, a ball, a can and a bin (`bionic_body.xml` stays robot-only for the tests).

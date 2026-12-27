@@ -79,12 +79,12 @@ add("torso", "chest_front", CHEST.panel((-83, 83), (1.268, 1.466), thick=0.0035,
 add("torso", "rib_front", CHEST.panel((-83, 83), (1.177, 1.2635), thick=0.0022, corner=0.020, **PLATE), "shell")
 add("torso", "chest_back", CHEST.panel((97, 263), (1.177, 1.466), thick=0.003, corner=0.034, **PLATE), "shell")
 # cooling slots on the ribs: small, dark, functional
-add("torso", "vents", sum((CHEST.panel((a - 7, a + 7), (1.2125, 1.2185), thick=0.0028, corner=0.003, edge=0.0004, rings=3, around=40, sink=0.001)
-                           + CHEST.panel((a - 7, a + 7), (1.2275, 1.2335), thick=0.0028, corner=0.003, edge=0.0004, rings=3, around=40, sink=0.001)
+add("torso", "vents", sum((CHEST.panel((a - 7, a + 7), (1.2125, 1.2185), thick=0.0028, corner=0.003, edge=0.0004, rings=1, around=24, sink=0.001)
+                           + CHEST.panel((a - 7, a + 7), (1.2275, 1.2335), thick=0.0028, corner=0.003, edge=0.0004, rings=1, around=24, sink=0.001)
                            for a in (-52, 52)), Mesh(np.zeros((0, 3)), np.zeros((0, 3), int))), "graphite")
 add("torso", "waist", ribs(WAIST, 9, 0.005), "fabric")
 add("torso", "pelvis", PELVIS.solid(around=48, along=12, bottom=("edge", 0.022), top=("edge", 0.010)), "shell")
-add("torso", "pelvis_seam", PELVIS.panel((-14, 14), (0.930, 1.022), thick=0.0012, corner=0.012, edge=0.001, sink=0.002), "graphite")
+add("torso", "pelvis_seam", PELVIS.panel((-14, 14), (0.930, 1.022), thick=0.0012, corner=0.012, edge=0.001, sink=0.002, rings=4, around=40), "graphite")
 # shoulder motors: fixed to the chest, the arm pods turn around them
 add("torso", "shoulder_motor", sum((lathe([(0, -0.030), (0.043, -0.030), (0.043, 0.010), (0.041, 0.012), (0.036, 0.012), (0.036, 0.045), (0, 0.045)])
     .turned("x", 90 * s).moved(y=-0.150 * s, z=1.42) for s in (1, -1)), Mesh(np.zeros((0, 3)), np.zeros((0, 3), int))), "graphite")
@@ -132,10 +132,10 @@ UPPER = Loft(
     (0.000, 0.061, 0.060, 0.052, 0.062, 2.0),
 )
 add("upper_arm", "upper_core", Loft((-0.300, 0.028, 0.028, 0.028, 0.028, 2.4), (-0.262, 0.031, 0.031, 0.030, 0.030, 2.4),
-                                    (-0.215, 0.033, 0.034, 0.031, 0.034, 2.3)).solid(around=36, along=10), "graphite")
-add("upper_arm", "upper_shell", UPPER.solid(bottom=("edge", 0.005), top=("dome", 0.058), around=48, along=22), "shell")
+                                    (-0.215, 0.033, 0.034, 0.031, 0.034, 2.3)).solid(around=26, along=5), "graphite")
+add("upper_arm", "upper_shell", UPPER.solid(bottom=("edge", 0.005), top=("dome", 0.058), around=44, along=14), "shell")
 add("upper_arm", "shoulder_cap", cap(0.024, 0.006, dish=0.0012).moved(y=-0.0580), "graphite")
-add("upper_arm", "upper_seam", UPPER.panel((-128, -52), (-0.205, -0.100), thick=0.0010, corner=0.014, edge=0.0008, sink=0.002), "shell_dark")
+add("upper_arm", "upper_seam", UPPER.panel((-128, -52), (-0.205, -0.100), thick=0.0010, corner=0.014, edge=0.0008, sink=0.002, rings=5, around=44), "shell_dark")
 # elbow motor: a drum on the elbow axis with a cover on each side
 add("upper_arm", "elbow_drum", lathe([(0, -0.031), (0.0345, -0.031), (0.036, -0.0295), (0.036, 0.0295), (0.0345, 0.031), (0, 0.031)])
     .turned("x", 90).moved(z=-0.30), "graphite")
@@ -150,9 +150,9 @@ FOREARM = Loft(
     (-0.050, 0.0400, 0.0400, 0.0370, 0.0390, 2.1),
 )
 add("forearm", "forearm_core", Loft((-0.262, 0.0200, 0.0200, 0.0200, 0.0200, 2.0), (-0.215, 0.0225, 0.0225, 0.0205, 0.0205, 2.2),
-                                    (-0.060, 0.0290, 0.0290, 0.0290, 0.0290, 2.0), (-0.020, 0.0250, 0.0250, 0.0250, 0.0250, 2.0)).solid(around=36, along=10), "graphite")
-add("forearm", "forearm_shell", FOREARM.solid(bottom=("edge", 0.004), top=("edge", 0.016), around=48, along=22), "shell")
-add("forearm", "forearm_inlay", FOREARM.panel((52, 128), (-0.200, -0.078), thick=0.0010, corner=0.013, edge=0.0008, sink=0.002), "fabric")
+                                    (-0.060, 0.0290, 0.0290, 0.0290, 0.0290, 2.0), (-0.020, 0.0250, 0.0250, 0.0250, 0.0250, 2.0)).solid(around=26, along=5), "graphite")
+add("forearm", "forearm_shell", FOREARM.solid(bottom=("edge", 0.004), top=("edge", 0.016), around=44, along=16), "shell")
+add("forearm", "forearm_inlay", FOREARM.panel((52, 128), (-0.200, -0.078), thick=0.0010, corner=0.013, edge=0.0008, sink=0.002, rings=5, around=44), "fabric")
 add("forearm", "wrist_ring", lathe([(0.018, -0.2395), (0.0235, -0.2395), (0.0243, -0.2385), (0.0243, -0.2325), (0.0235, -0.2315), (0.018, -0.2315)]), "metal")
 
 # ---------------------------------------------------------------------------
@@ -165,10 +165,10 @@ PALM = Loft(
     (-0.018, 0.0290, 0.0280, 0.0130, 0.0150, 2.6),
     (-0.004, 0.0235, 0.0235, 0.0130, 0.0140, 2.4),
 )
-add("hand", "wrist_ball", lathe([(0.0205 * math.sin(a), -0.0205 * math.cos(a)) for a in np.linspace(0, math.pi, 21)], around=40), "graphite")
-add("hand", "palm_core", PALM.solid(bottom=("edge", 0.005), top=("edge", 0.004), around=48, along=12, inset=0.0008), "graphite")
-add("hand", "hand_back", PALM.panel((-171, -9), (-0.0935, -0.012), thick=0.0014, corner=0.012, edge=0.0014, rings=12, around=80), "shell")
-add("hand", "palm_grip", PALM.panel((16, 164), (-0.092, -0.022), thick=0.0024, corner=0.012, edge=0.0014, rings=8), "rubber")
+add("hand", "wrist_ball", lathe([(0.0205 * math.sin(a), -0.0205 * math.cos(a)) for a in np.linspace(0, math.pi, 13)]), "graphite")
+add("hand", "palm_core", PALM.solid(bottom=("edge", 0.005), top=("edge", 0.004), around=40, along=7, inset=0.0008), "graphite")
+add("hand", "hand_back", PALM.panel((-171, -9), (-0.0935, -0.012), thick=0.0014, corner=0.012, edge=0.0014, rings=7, around=56), "shell")
+add("hand", "palm_grip", PALM.panel((16, 164), (-0.092, -0.022), thick=0.0024, corner=0.012, edge=0.0014, rings=5, around=48), "rubber")
 
 
 def phalanx(r: float, tip: bool) -> tuple[Mesh, Mesh]:
@@ -188,11 +188,11 @@ def segment(name: str, r: float, length: float, tip: bool, thumb: bool) -> None:
         return Loft(*[tuple([a, *b]) for a, b in zip(z, loft.rows)])
     pad, back = phalanx(r, tip)
     end = -length - (0.0030 if tip else -0.0015)
-    inner = squeeze(pad, end + (r * 0.8 if tip else 0), 0.0).solid(bottom=("dome", r * 0.8) if tip else ("edge", 0.002), top=("edge", 0.002), around=22, along=4)
+    inner = squeeze(pad, end + (r * 0.8 if tip else 0), 0.0).solid(bottom=("dome", r * 0.8) if tip else ("edge", 0.002), top=("edge", 0.002), around=18, along=2)
     shell_lo = -length + (0.0022 if tip else 0.0040)
     outer = squeeze(back, shell_lo + (r * 0.55 if tip else 0), -0.0012).solid(
-        bottom=("dome", r * 0.55) if tip else ("edge", 0.0022), top=("edge", 0.0022), around=26, along=5)
-    pin = lathe([(0, -r * .90), (r * .66, -r * .90), (r * .74, -r * .82), (r * .74, r * .82), (r * .66, r * .90), (0, r * .90)], around=18).turned("y", 90)
+        bottom=("dome", r * 0.55) if tip else ("edge", 0.0022), top=("edge", 0.0022), around=20, along=2)
+    pin = lathe([(0, -r * .90), (r * .66, -r * .90), (r * .74, -r * .82), (r * .74, r * .82), (r * .66, r * .90), (0, r * .90)], around=16).turned("y", 90)
     inner_all = inner
     if thumb:   # the thumb bends toward -x, so its back faces +x
         inner_all, outer, pin = (m.turned("z", 90) for m in (inner_all, outer, pin))
@@ -204,7 +204,7 @@ for i in range(3):
     segment(f"thumb{i + 1}", THUMB_R[i], THUMB_LEN[i], tip=(i == 2), thumb=True)
     LOOK[f"thumb_{i + 1}"] = [(f"thumb{i + 1}_pin", "graphite"), (f"thumb{i + 1}_in", "rubber" if i == 2 else "graphite"), (f"thumb{i + 1}_out", "shell")]
 add("thumb_base", "thumb_root", Loft((-0.016, 0.0108, 0.0108, 0.0108, 0.0108, 2.2), (0.0, 0.0128, 0.0128, 0.0125, 0.0125, 2.1),
-                                     (0.010, 0.0120, 0.0120, 0.0115, 0.0115, 2.1)).solid(top=("dome", 0.006), around=36, along=10), "graphite")
+                                     (0.010, 0.0120, 0.0120, 0.0115, 0.0115, 2.1)).solid(top=("dome", 0.006), around=24, along=5), "graphite")
 
 
 def finger_parts(name: str, lengths: tuple[float, float, float]) -> None:
