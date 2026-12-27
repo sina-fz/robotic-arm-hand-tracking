@@ -1,4 +1,4 @@
-"""25-second guided check of how well the robot copies YOUR hands, with numbers.
+"""35-second guided check of how well the robot copies YOUR hands, with numbers.
 
     python scripts/diagnose.py             # follow the prompts in the webcam window
     python scripts/diagnose.py --report recordings/diag_XXXX.json   # re-print an old run
@@ -7,11 +7,14 @@ Steps (prompts appear on screen):
   1. hold still, both hands up and open      -> jitter, how much the robot hand wobbles (cm)
   2. open/close your RIGHT hand repeatedly   -> how closed the robot fist gets
   3. pinch right thumb to index and hold     -> how far apart the robot's fingertips end up
-  4. reach to your desk, right palm down     -> does tracking hold when you reach low?
+  4. right index finger on your nose         -> does the robot touch its own face?
+  5. right palm on top of your head          -> same, for the top of the head
+  6. reach for the table line, palm down     -> can you reach the robot's table inside the picture?
 
 The robot is then replayed offline on the recorded targets (same physics as the app),
 so "robot wobble" and "pinch gap" are what you would actually see. The raw recording
-is saved to recordings/ (git-ignored) so it can be analysed again later.
+(tracked points only, no pictures) is saved to recordings/ (git-ignored) so it can be analysed
+again later.
 """
 from __future__ import annotations
 
@@ -32,9 +35,9 @@ import numpy as np  # noqa: E402
 
 from armsim.calibration import Calibration  # noqa: E402
 from armsim.filters import JointFilter  # noqa: E402
-from armsim.mirror import draw_banner  # noqa: E402
-from armsim.retarget import Retargeter  # noqa: E402
+from armsim.mirror import draw_banner, draw_table_line  # noqa: E402
 from armsim.sim import MODEL_PATH, ArmSim  # noqa: E402
+from armsim.space import SpatialRetargeter, hand_in_room, head_gap  # noqa: E402
 from armsim.track import draw_tracking, open_camera  # noqa: E402
 from armsim.tracking import ARM_IDS, SIDES, ArmTracker  # noqa: E402
 
@@ -43,9 +46,12 @@ PHASES = [  # (prompt, seconds, tag)
     ("HOLD STILL - hands open", 4.0, "still"),
     ("RIGHT hand: tight FIST, open, FIST, open... keep going", 6.0, "fists"),
     ("PINCH: right thumb tip on index tip - hold it", 4.0, "pinch"),
-    ("REACH: right palm DOWN, reach to your desk like grabbing a block", 6.0, "reach"),
+    ("NOSE: put your right INDEX finger on your nose - hold it", 4.0, "nose"),
+    ("HEAD: put your right PALM on top of your head - hold it", 4.0, "head"),
+    ("REACH: right palm DOWN, move down to the table line and around", 6.0, "reach"),
 ]
 FINGERS = ("index", "middle", "ring", "pinky")
+FACE_POINTS = (10, 13, 14, 152, 234, 454)      # the ones armsim/space.py uses
 GRIP_NEEDED = 1.2   # scripts/audit: finger curl the robot needs to hold the block / ball (max 1.57)
 
 
@@ -53,7 +59,7 @@ def record(args) -> dict:
     limits_sim = ArmSim(MODEL_PATH)
     limits = {n: (limits_sim.ctrl_low[i], limits_sim.ctrl_high[i]) for i, n in enumerate(limits_sim.actuator_names)}
     cal = Calibration.load()
-    retarget = Retargeter(limits, calibration=cal)
+    retarget = SpatialRetargeter(limits, calibration=cal)
     filt = JointFilter()
     if cal:
         filt.set_cutoffs(cal.cutoffs())
@@ -86,9 +92,17 @@ def record(args) -> dict:
                 hd = res.hand(s)
                 if hd is not None:   # wrist -> middle knuckle, in pixels: how big your hand is on camera
                     row["hand_px"][s] = float(np.hypot((hd.image[9, 0] - hd.image[0, 0]) * w, (hd.image[9, 1] - hd.image[0, 1]) * h))
+            row["space"] = {"distance": retarget.view.distance, "stretch": retarget.map.stretch, "touch": dict(retarget.touch),
+                            "in_view": {s: s in retarget.view.hands and retarget.view.hands[s].in_view for s in SIDES}}
+            r4 = lambda a: None if a is None else np.round(a, 4).tolist()  # noqa: E731
+            row["points"] = {"size": [w, h], "pose": r4(res.pose_image), "pose_world": r4(res.pose_world), "vis_all": r4(res.pose_visibility),
+                             "hands": {s: [r4(hd.image), r4(hd.world)] for s, hd in res.hands.items()},
+                             "face": None if res.face_image is None else {i: r4(res.face_image[i]) for i in FACE_POINTS}}
             frames.append(row)
             draw_tracking(frame, res)
             view = cv2.flip(frame, 1)
+            if tag == "reach":
+                draw_table_line(view, retarget)
             left = dur - (t_done - phase_start)
             draw_banner(view, f"{text}  {max(left, 0):3.1f}s")
             cv2.imshow(win, view)
@@ -124,7 +138,8 @@ def replay(frames: list[dict]) -> list[dict]:
         while d.time < f["t"] - t0:
             arm.step()
         out.append({"palm": d.geom("r_palm").xpos.copy(),
-                    "pinch_gap": float(np.linalg.norm(tip("r_thumb_3") - tip("r_index_3")))})
+                    "pinch_gap": float(np.linalg.norm(tip("r_thumb_3") - tip("r_index_3"))),
+                    "head_gap": head_gap(d, hand_in_room(d))})
     return out
 
 
@@ -145,15 +160,15 @@ def report(data: dict) -> None:
     print("\n[speed]")
     print(f"  tracking rate {1 / np.median(np.diff(t)):.1f} updates/s, MediaPipe {np.median([f['infer_ms'] for f in F]):.0f} ms/frame")
 
-    print("\n[detection]  per step: right hand seen / right arm seen / hand seen but arm lost (= fingers frozen)")
-    for tag in ("still", "fists", "pinch", "reach"):
+    print("\n[detection]  per step: right hand seen / right arm seen / hand seen but elbow or wrist not")
+    for tag in ("still", "fists", "pinch", "nose", "head", "reach"):
         idx = by(tag)
         if not idx:
             continue
         hand = np.mean([F[i]["hand"]["right"] for i in idx])
         armv = np.mean([F[i]["arm"]["right"] for i in idx])
         frozen = np.mean([F[i]["hand"]["right"] and not F[i]["arm"]["right"] for i in idx])
-        print(f"  {tag:6s} hand {100 * hand:3.0f}%   arm {100 * armv:3.0f}%   frozen fingers {100 * frozen:3.0f}%")
+        print(f"  {tag:6s} hand {100 * hand:3.0f}%   arm {100 * armv:3.0f}%   hand only {100 * frozen:3.0f}%")
     reach = by("reach")
     vis = np.array([F[i]["vis"]["right"] for i in reach if F[i]["vis"]])
     if len(vis):
@@ -196,7 +211,21 @@ def report(data: dict) -> None:
               f"index_spread {tg('r_index_spread'):.2f}")
         print("  (the robot touches at index 1.05, thumb 0.50, opp 0.94, index_spread 0.35)")
 
-    print("\n[reach]  palm down toward the desk")
+    print("\n[touch]  distance from the robot's hand to its own head while you touch yours (0-1.5 cm = touching)")
+    for tag, i0, what in (("nose", 2, "index fingertip"), ("head", 0, "palm")):
+        idx = by(tag)[len(by(tag)) // 2:]
+        if idx:
+            part, any_ = [100 * sim[i]["head_gap"][i0] for i in idx], [100 * sim[i]["head_gap"].min() for i in idx]
+            felt = np.mean([F[i]["space"]["touch"]["right"] > 0.5 for i in idx if "space" in F[i]] or [np.nan])
+            print(f"  {tag:5s} {what} {np.median(part):5.1f} cm, closest part {np.median(any_):5.1f} cm, recognised as touching {100 * felt:.0f}% of the time")
+
+    print("\n[reach]  palm down at the table line")
+    sp = [F[i]["space"] for i in reach if F[i].get("space") and F[i]["space"]["distance"]]
+    if sp:
+        print(f"  you sit {100 * np.median([s['distance'] for s in sp]):.0f} cm from the camera, reach is stretched x{np.median([s['stretch'] for s in sp]):.1f} "
+              f"(2.5 or more: sit back or tilt the screen forward)")
+        print(f"  right hand inside the picture {100 * np.mean([s['in_view']['right'] for s in sp]):.0f}% of the time, "
+              f"robot's palm got down to {100 * min(sim[i]['palm'][2] for i in reach):.0f} cm (table top 104, blocks up to 108)")
     if reach:
         fr = [F[i]["raw"]["r_forearm_rot"] for i in reach if "r_forearm_rot" in F[i]["raw"]]
         if fr:
