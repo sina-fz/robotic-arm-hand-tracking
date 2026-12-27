@@ -57,7 +57,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import robot_parts  # noqa: E402
-from robot_parts import LOOK, PARTS  # noqa: E402
+from robot_parts import LOOK, NO_SHADOW, PARTS  # noqa: E402
 
 MESHES = HERE / "meshes"
 BODY_OUT = HERE / "bionic_body.xml"
@@ -119,11 +119,14 @@ class Side:
         return f"{self.pos(*a)} {self.pos(*b)}"
 
 
+NO_CAST = ' castshadow="false"'
+
+
 def look(body: str, ind: str, s: Side | None = None) -> str:
     """The visible parts of a body. For the left arm the same meshes are used mirrored.
     Written first in each body so the physics shapes keep their order."""
     end = "" if s is None or s.m == 1 else "_left"
-    return "".join(f'\n{ind}  <geom class="look" mesh="{mesh}{end}" material="{mat}"/>' for mesh, mat in LOOK.get(body, []))
+    return "".join(f'\n{ind}  <geom class="look" mesh="{mesh}{end}" material="{mat}"{NO_CAST if mesh in NO_SHADOW else ""}/>' for mesh, mat in LOOK.get(body, []))
 
 
 def mesh_assets(scene: bool) -> str:
@@ -302,7 +305,7 @@ def build(scene: bool = False) -> str:
   <visual>
     <headlight ambient="0.30 0.30 0.31" diffuse="0.22 0.22 0.22" specular="0.08 0.08 0.08"/>
     <quality shadowsize="4096" offsamples="8"/>
-    <map haze="0.25"/>
+    <map haze="0.25" shadowclip="0.5"/>
     <rgba haze="0.12 0.14 0.18 1"/>
     <global offwidth="1280" offheight="720" azimuth="200" elevation="-15"/>
   </visual>
@@ -310,7 +313,7 @@ def build(scene: bool = False) -> str:
   <asset>
     <texture name="sky" type="skybox" builtin="gradient" rgb1="0.80 0.82 0.84" rgb2="0.56 0.58 0.61" width="512" height="512"/>
     <texture name="floor" type="2d" builtin="flat" rgb1="0.60 0.61 0.62" rgb2="0.60 0.61 0.62" width="1024" height="1024" mark="edge" markrgb="0.53 0.54 0.55"/>
-    <material name="floor" texture="floor" texrepeat="1 1" texuniform="true" specular="0.1" shininess="0.2" reflectance="0.06" roughness="0.55" metallic="0"/>
+    <material name="floor" texture="floor" texrepeat="1 1" texuniform="true" specular="0.1" shininess="0.2" roughness="0.55" metallic="0"/>
     <!-- robot -->
     <material name="shell"      rgba="0.88 0.88 0.87 1" specular="0.35" shininess="0.35" roughness="0.42" metallic="0"/>
     <material name="shell_dark" rgba="0.70 0.71 0.71 1" specular="0.3"  shininess="0.3"  roughness="0.50" metallic="0"/>

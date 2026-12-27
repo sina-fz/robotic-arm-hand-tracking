@@ -21,6 +21,10 @@ from shells import Loft, Mesh, disc, lathe, rounded_box
 
 PARTS: dict[str, Mesh] = {}
 LOOK: dict[str, list[tuple[str, str]]] = {}
+# Thin covers lying on a solid part. The part below already casts their shadow; if they cast one
+# too, they speckle themselves with it.
+NO_SHADOW = {"chest_front", "rib_front", "chest_back", "vents", "pelvis_seam", "face", "lenses", "upper_seam",
+             "forearm_inlay", "hand_back", "palm_grip"}
 
 
 def add(body: str, name: str, mesh: Mesh, material: str) -> None:

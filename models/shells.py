@@ -28,29 +28,40 @@ import numpy as np
 class Mesh:
     v: np.ndarray   # (n, 3) points
     f: np.ndarray   # (m, 3) triangles, counter-clockwise seen from outside
+    n: np.ndarray | None = None   # (n, 3) exact surface directions where known, else 0 0 0
+
+    def __post_init__(self):
+        if self.n is None:
+            self.n = np.zeros_like(self.v)
 
     def __add__(self, other: "Mesh") -> "Mesh":
-        return Mesh(np.vstack([self.v, other.v]), np.vstack([self.f, other.f + len(self.v)]))
+        return Mesh(np.vstack([self.v, other.v]), np.vstack([self.f, other.f + len(self.v)]), np.vstack([self.n, other.n]))
 
     def moved(self, x=0.0, y=0.0, z=0.0) -> "Mesh":
-        return Mesh(self.v + np.array([x, y, z]), self.f)
+        return Mesh(self.v + np.array([x, y, z]), self.f, self.n)
 
     def turned(self, axis: str, deg: float) -> "Mesh":
         c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
         R = {"x": [[1, 0, 0], [0, c, -s], [0, s, c]], "y": [[c, 0, s], [0, 1, 0], [-s, 0, c]],
              "z": [[c, -s, 0], [s, c, 0], [0, 0, 1]]}[axis]
-        return Mesh(self.v @ np.array(R).T, self.f)
+        return Mesh(self.v @ np.array(R).T, self.f, self.n @ np.array(R).T)
 
     def volume(self) -> float:
         a, b, c = (self.v[self.f[:, i]] for i in range(3))
         return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
 
     def obj(self, crease_deg: float = 38.0) -> str:
-        """Wavefront text with per-corner normals: smooth, except across creases."""
+        """Wavefront text with per-corner normals: smooth, except across creases.
+        Where a part knows its exact surface direction, that is used instead of the average of
+        the triangles (long thin triangles would show up as faint scratches)."""
         # merge points that coincide (seams, cap centres), drop triangles that collapse
         key = np.round(self.v, 6)
         pts, inv = np.unique(key, axis=0, return_inverse=True)
-        f = inv.reshape(-1)[self.f]
+        inv = inv.reshape(-1)
+        exact = np.zeros_like(pts)
+        known = np.einsum("ij,ij->i", self.n, self.n) > 0.5
+        exact[inv[known]] = self.n[known]
+        f = inv[self.f]
         f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])]
         a, b, c = pts[f[:, 0]], pts[f[:, 1]], pts[f[:, 2]]
         n = np.cross(b - a, c - a)
@@ -70,6 +81,8 @@ class Mesh:
         acc = np.zeros((len(corner_v), 3))
         np.add.at(acc, me[ok], n[other[ok]])
         acc /= np.linalg.norm(acc, axis=1, keepdims=True) + 1e-20
+        use = np.einsum("ij,ij->i", unit[corner_f], exact[corner_v]) > math.cos(math.radians(crease_deg))
+        acc[use] = exact[corner_v[use]]
         vn, vn_i = np.unique(np.round(acc, 3), axis=0, return_inverse=True)
         fn = vn_i.reshape(-1, 3)
         out = [f"v {x:.5f} {y:.5f} {z:.5f}" for x, y, z in pts]
@@ -87,7 +100,7 @@ def _grid_faces(rows: int, cols: int) -> np.ndarray:
 
 
 def _outward(m: Mesh) -> Mesh:
-    return m if m.volume() > 0 else Mesh(m.v, m.f[:, ::-1])
+    return m if m.volume() > 0 else Mesh(m.v, m.f[:, ::-1], m.n)
 
 
 def _pchip(x: np.ndarray, y: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -224,7 +237,10 @@ class Loft:
 
         def place(uv, h):
             th, z = thc + uv[:, 0] / W * 0.5 * (th1 - th0), zc + uv[:, 1]
-            return self.at(th, z) + self.normal(th, z) * h
+            facing.append(self.normal(th, z))
+            return self.at(th, z) + facing[-1] * h
+
+        facing: list[np.ndarray] = []
 
         out = [place(outline(0), -sink), place(outline(0), thick - edge)]
         for a in np.linspace(0, math.pi / 2, 5)[1:]:
@@ -236,11 +252,13 @@ class Loft:
         oval = np.column_stack([W * np.cos(turn), H * np.sin(turn)])
         for k in 1 - np.linspace(0, 1, rings + 1)[1:] ** 1.35:
             out.append(place(k * (k ** 1.5 * inner + (1 - k ** 1.5) * oval), thick))
-        m = Mesh(np.vstack(out), _grid_faces(len(out), around))
+        for i in range(len(out) - rings - 1):
+            facing[i] = np.zeros_like(facing[i])     # sides and rounded rim: work it out from the triangles
+        m = Mesh(np.vstack(out), _grid_faces(len(out), around), np.vstack(facing))
         # open at the back (hidden inside the part): orient by the outward normal instead of volume
         a, b, c = (m.v[m.f[-around * 4:, i]] for i in range(3))
         flip = np.einsum("ij,ij->i", np.cross(b - a, c - a), np.tile(self.normal(thc, np.array(zc)), (len(a), 1))).sum() < 0
-        return Mesh(m.v, m.f[:, ::-1]) if flip else m
+        return Mesh(m.v, m.f[:, ::-1], m.n) if flip else m
 
 
 # ---------------------------------------------------------------------------
